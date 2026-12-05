@@ -68,6 +68,9 @@ export class NotepadiaBackupContribution implements FrontendApplicationContribut
     /** Per-widget debounce handles, so typing does not write on every keystroke. */
     protected readonly pendingWrites = new Map<string, ReturnType<typeof setTimeout>>();
 
+    /** Invalidates older asynchronous captures for the same document. */
+    protected readonly captureTokens = new Map<string, object>();
+
     /** Per-widget subscriptions are released as soon as their editor closes. */
     protected readonly widgetDisposables = new Map<Widget, DisposableCollection>();
 

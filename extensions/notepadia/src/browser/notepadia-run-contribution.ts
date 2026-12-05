@@ -8,7 +8,6 @@ import {
     MessageService
 } from '@theia/core/lib/common';
 import { DisposableCollection } from '@theia/core/lib/common/disposable';
-import { PreferenceService } from '@theia/core/lib/common/preferences';
 import { AbstractDialog } from '@theia/core/lib/browser/dialogs';
 import { Message } from '@theia/core/lib/browser/widgets';
 import { FrontendApplicationContribution } from '@theia/core/lib/browser/frontend-application-contribution';
@@ -30,6 +29,11 @@ export namespace NotepadiaRunCommands {
         category: 'Run',
         label: 'Modify Shortcut/Delete Command...'
     };
+    export const CLEAR_APPROVALS: Command = {
+        id: 'notepadia.run.clearApprovals',
+        category: 'Run',
+        label: 'Clear Approved Run Commands...'
+    };
 }
 
 /**
@@ -45,8 +49,6 @@ export interface SavedRunCommand {
     readonly name: string;
     readonly command: string;
 }
-
-export const NOTEPADIA_RUN_ALLOW_PROCESS_PREFERENCE = 'notepadia.run.allowProcessLaunch';
 
 const RUN_MENU = ['menubar', '6bb_run'];
 const SAVED_COMMAND_PREFIX = 'notepadia.run.saved.';
@@ -329,7 +331,7 @@ class NotepadiaManageRunDialog extends AbstractDialog<undefined> {
  * menu is honest about that instead of being a dead end: a `http://`/`https://`
  * command opens in a new tab, and anything else says plainly that launching a
  * program needs the desktop build. The desktop build can actually launch, but
- * only behind the `notepadia.run.allowProcessLaunch` preference, because running
+ * only after Electron main obtains explicit per-command approval, because running
  * an arbitrary saved command is a genuine security surface.
  *
  * The menu is registered only when there is at least one thing it can do, so a
@@ -342,7 +344,6 @@ export class NotepadiaRunContribution implements CommandContribution, MenuContri
     protected static readonly MENU = RUN_MENU;
     protected static readonly COMMAND_PREFIX = SAVED_COMMAND_PREFIX;
     protected static readonly MAX_SAVED_IN_MENU = MAX_SAVED_IN_MENU;
-    protected static readonly ALLOW_PROCESS_PREFERENCE = NOTEPADIA_RUN_ALLOW_PROCESS_PREFERENCE;
 
     protected saved: SavedRunCommand[] = [];
     protected lastCommand = '';
@@ -355,7 +356,6 @@ export class NotepadiaRunContribution implements CommandContribution, MenuContri
         @inject(MenuModelRegistry) protected readonly menuRegistry: MenuModelRegistry,
         @inject(StorageService) protected readonly storageService: StorageService,
         @inject(MessageService) protected readonly messageService: MessageService,
-        @inject(PreferenceService) protected readonly preferenceService: PreferenceService,
         @inject(NotepadiaRunService) @optional() protected readonly runService?: NotepadiaRunService
     ) { }
 
@@ -366,6 +366,10 @@ export class NotepadiaRunContribution implements CommandContribution, MenuContri
         commands.registerCommand(NotepadiaRunCommands.MANAGE, {
             isEnabled: () => this.saved.length > 0,
             execute: () => this.openManageDialog()
+        });
+        commands.registerCommand(NotepadiaRunCommands.CLEAR_APPROVALS, {
+            isEnabled: () => this.runService !== undefined,
+            execute: () => void this.clearRunApprovals()
         });
     }
 
@@ -378,6 +382,11 @@ export class NotepadiaRunContribution implements CommandContribution, MenuContri
             commandId: NotepadiaRunCommands.RUN.id,
             label: 'Run...',
             order: 'a'
+        });
+        menus.registerMenuAction(NotepadiaRunContribution.MENU, {
+            commandId: NotepadiaRunCommands.CLEAR_APPROVALS.id,
+            label: 'Clear Approved Run Commands...',
+            order: 'y'
         });
         menus.registerMenuAction(NotepadiaRunContribution.MENU, {
             commandId: NotepadiaRunCommands.MANAGE.id,
@@ -415,10 +424,6 @@ export class NotepadiaRunContribution implements CommandContribution, MenuContri
         return this.runService !== undefined;
     }
 
-    protected processLaunchAllowed(): boolean {
-        return this.preferenceService.get<boolean>(NotepadiaRunContribution.ALLOW_PROCESS_PREFERENCE, false);
-    }
-
     // --------------------------------------------------------------- execution
 
     protected async execute(raw: string): Promise<void> {
@@ -431,7 +436,7 @@ export class NotepadiaRunContribution implements CommandContribution, MenuContri
             this.openUrl(expanded);
             return;
         }
-        if (this.canSpawn() && this.processLaunchAllowed()) {
+        if (this.canSpawn()) {
             try {
                 await this.spawn(expanded);
             } catch (error) {
@@ -443,11 +448,6 @@ export class NotepadiaRunContribution implements CommandContribution, MenuContri
             }
             return;
         }
-        if (this.canSpawn()) {
-            this.messageService.info(
-                'Launching programs is turned off. Turn on "notepadia.run.allowProcessLaunch" in Settings to run commands on this computer.');
-            return;
-        }
         this.messageService.info(
             'A browser tab cannot launch a program. A command that starts with http:// or https:// opens in a new tab; anything else needs the Notepad desktop build.');
     }
@@ -456,6 +456,27 @@ export class NotepadiaRunContribution implements CommandContribution, MenuContri
         const opened = window.open(url, '_blank', 'noopener,noreferrer');
         if (!opened) {
             this.messageService.warn('The browser blocked the new tab. Allow pop-ups for this page and try again.');
+        }
+    }
+
+    protected async clearRunApprovals(): Promise<void> {
+        if (!this.runService) {
+            return;
+        }
+        const action = await this.messageService.warn(
+            'Clear all saved Run command approvals on this computer?',
+            'Clear approvals',
+            'Cancel'
+        );
+        if (action !== 'Clear approvals') {
+            return;
+        }
+        try {
+            await this.runService.clearApprovals();
+            this.messageService.info('All saved Run command approvals were cleared.');
+        } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error);
+            this.messageService.error(`Could not clear Run command approvals: ${reason}`);
         }
     }
 

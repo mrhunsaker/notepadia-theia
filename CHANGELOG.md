@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Restore the backup capture-generation field required by stale-capture protection.** The existing capture code uses per-document generation tokens to prevent older asynchronous snapshots from replacing newer ones; the missing class field caused the extension TypeScript build to fail. The declaration is restored so the test and build workflows can run.
+
+- **Run commands now require per-command approval in Electron main.** The renderer no longer controls process-launch authorization. A native confirmation shows the exact command and resolved working directory; approval is persisted for that pair in the desktop user's application data, can be revoked with Run > Clear Approved Run Commands..., and failed persistence denies execution. The old renderer preference is removed. Unit tests cover approval reuse, command/directory scoping, denial and fail-closed persistence.
+
 - **File Rename now keeps the editor that initiated the command.** If another tab becomes active while the Rename dialog is open, the move still carries the initiating tab's latest buffer rather than copying text from the newly active tab. The File menu E2E suite covers this interleaving.
 
 - **A full bug-scan remediation pass covers 31 audited issues across the

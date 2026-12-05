@@ -18,4 +18,5 @@ export const NotepadiaRunService = Symbol('NotepadiaRunService');
  */
 export interface NotepadiaRunService {
     run(command: string, cwd?: string): Promise<NotepadiaRunResult>;
+    clearApprovals(): Promise<void>;
 }
