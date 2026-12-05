@@ -68,6 +68,8 @@ export class NotepadiaIncrementalSearchWidget extends ReactWidget {
     /** Live only while the bar is open, so a dialog change reaches the field. */
     protected findStateListener: Disposable | undefined;
     protected styleId = '';
+    protected focusTimer: ReturnType<typeof setTimeout> | undefined;
+    protected focusGeneration = 0;
 
     constructor(
         @inject(ApplicationShell) protected readonly shell: ApplicationShell,
@@ -131,6 +133,7 @@ export class NotepadiaIncrementalSearchWidget extends ReactWidget {
     }
 
     protected beginSession(): void {
+        this.cancelFocusRetry();
         this.findStateListener?.dispose();
         const control = this.currentControl();
         const selection = control?.getSelection();
@@ -156,7 +159,7 @@ export class NotepadiaIncrementalSearchWidget extends ReactWidget {
         this.noMatch = false;
         this.matchCount = 0;
         this.update();
-        this.focusTerm();
+        this.focusTerm(0, this.focusGeneration);
     }
 
     /**
@@ -166,7 +169,18 @@ export class NotepadiaIncrementalSearchWidget extends ReactWidget {
      * requesting focus until it actually sticks so the user can start typing
      * the moment the bar appears.
      */
-    protected focusTerm(attempt = 0): void {
+    protected cancelFocusRetry(): void {
+        this.focusGeneration++;
+        if (this.focusTimer !== undefined) {
+            clearTimeout(this.focusTimer);
+            this.focusTimer = undefined;
+        }
+    }
+
+    protected focusTerm(attempt = 0, generation = this.focusGeneration): void {
+        if (generation !== this.focusGeneration || !this.isAttached) {
+            return;
+        }
         const input = this.termRef.current;
         if (input && input.isConnected) {
             if (document.activeElement === input) {
@@ -174,9 +188,17 @@ export class NotepadiaIncrementalSearchWidget extends ReactWidget {
             }
             input.focus();
         }
-        if (attempt < 200) {
-            setTimeout(() => this.focusTerm(attempt + 1), 50);
+        if (attempt < 200 && generation === this.focusGeneration) {
+            this.focusTimer = setTimeout(() => {
+                this.focusTimer = undefined;
+                this.focusTerm(attempt + 1, generation);
+            }, 50);
         }
+    }
+
+    protected onAfterDetach(msg: Message): void {
+        this.cancelFocusRetry();
+        super.onAfterDetach(msg);
     }
 
     protected onActivateRequest(msg: Message): void {
@@ -194,6 +216,7 @@ export class NotepadiaIncrementalSearchWidget extends ReactWidget {
      * because they belong to the session, and focus returns to the editor.
      */
     requestClose(): void {
+        this.cancelFocusRetry();
         this.findStateListener?.dispose();
         this.findStateListener = undefined;
         const control = this.currentControl();

@@ -159,6 +159,50 @@ async function clickBarCheckbox(page, label) {
     assert('Escape with nothing accepted restores the caret (line 4)',
         await currentLine(page) === 4, 'line=' + await currentLine(page));
 
+    // Force the first focus attempts to fail, then close the bar while its
+    // bounded retry loop is pending. Closing must cancel the outstanding timer.
+    await page.evaluate(() => {
+        window.__focusRetryScheduled = 0;
+        window.__focusRetryOriginalTimeout = window.setTimeout;
+        window.__focusRetryOriginalFocus = HTMLElement.prototype.focus;
+        window.setTimeout = function (callback, delay, ...args) {
+            if (delay === 50 && String(callback).includes('focusTerm')) {
+                window.__focusRetryScheduled++;
+            }
+            return window.__focusRetryOriginalTimeout(callback, delay, ...args);
+        };
+        window.__focusRetryBlocks = 0;
+        HTMLElement.prototype.focus = function (...args) {
+            if (this.id === 'notepadia-incremental-term' && window.__focusRetryBlocks < 20) {
+                window.__focusRetryBlocks++;
+                return;
+            }
+            return window.__focusRetryOriginalFocus.apply(this, args);
+        };
+    });
+    await page.keyboard.down('Control');
+    await page.keyboard.down('Alt');
+    await page.keyboard.press('KeyI');
+    await page.keyboard.up('Alt');
+    await page.keyboard.up('Control');
+    await waitFor(page, '#notepadia-incremental-term');
+    await page.waitForFunction(() => window.__focusRetryScheduled >= 2, { timeout: 5000 });
+    await page.evaluate(() => {
+        const input = document.querySelector('#notepadia-incremental-term');
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    const retryCountAtClose = await page.evaluate(() => window.__focusRetryScheduled);
+    await sleep(250);
+    const retryCounts = await page.evaluate(() => {
+        const count = window.__focusRetryScheduled;
+        HTMLElement.prototype.focus = window.__focusRetryOriginalFocus;
+        window.setTimeout = window.__focusRetryOriginalTimeout;
+        return { count, closed: !document.querySelector('#notepadia-incremental-term') };
+    });
+    assert('closing incremental search cancels pending focus retries',
+        retryCounts.closed && retryCountAtClose >= 2 && retryCounts.count === retryCountAtClose,
+        JSON.stringify({ atClose: retryCountAtClose, ...retryCounts }));
+
     // Enter / Shift+Enter step by one occurrence; once a match is accepted,
     // Escape keeps the jump instead of restoring the anchor.
     await ctrlAltI(page);
