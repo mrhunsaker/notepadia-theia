@@ -1,0 +1,122 @@
+{
+  "title": "Final automated static sweep",
+  "repository": "mrhunsaker/notepadia-theia",
+  "planning_branch": "plan/find-input-caret-and-bug-audit",
+  "base_branch": "main",
+  "base_commit": "7cedea0a0e4935b3287de06bf40e316c77c5670b",
+  "purpose": "Final targeted static discovery pass after the broad manual source audit. Planning/audit artifact only; no application or test code changes.",
+  "status": "completed-with-tooling-limitations; runtime-validation-next",
+  "methods": {
+    "source_index_pattern_searches": [
+      "Fire-and-forget and async call sites: void this., await/dialog/currentEditor, getValue()/await, Promise.all, Promise.race, catch patterns",
+      "Lifecycle/resource patterns: addEventListener, removeEventListener, onDidChange, onDidDispose, setTimeout, MutationObserver",
+      "Editor mutation and stale-state patterns: executeEdits, getValue() near awaits, active editor re-resolution",
+      "Privileged execution patterns: spawn, child_process, IPC-related names",
+      "Credential indicators: BEGIN RSA PRIVATE KEY, AKIA, ghp_, client_secret, password assignments"
+    ],
+    "configuration_review": [
+      "Root and extension package scripts",
+      "Strict TypeScript configuration",
+      "ESLint configuration",
+      "GitHub Actions build, E2E, and Windows/macOS test-build workflows",
+      "Repository tree for CodeQL, Semgrep, Dependabot, and related configuration"
+    ],
+    "prior_bug_report_reconciliation": [
+      "Rechecked the six historical entries in prompt/bug_report.json against current source."
+    ]
+  },
+  "findings": {
+    "new_unique_application_bug_candidates": 0,
+    "new_unique_test_or_ci_gaps": 0,
+    "existing_candidates_revisited_without_duplication": [
+      "BUG-RUN-001",
+      "BUG-RUN-IPC-001",
+      "BUG-BACKUP-001",
+      "BUG-BACKUP-002",
+      "BUG-BACKUP-003",
+      "BUG-BACKUP-004",
+      "BUG-DOC-LIST-001",
+      "BUG-SEARCH-001",
+      "BUG-FILE-001",
+      "BUG-LOCAL-003",
+      "BUG-DROP-001"
+    ],
+    "historical_bug_report_items": [
+      {
+        "id": "BUG-001",
+        "status": "fixed-in-current-source",
+        "evidence": "resolveRenameTarget normalizes backslashes, rejects leading slash/UNC and drive-rooted paths, and rejects '..' segments."
+      },
+      {
+        "id": "BUG-002",
+        "status": "fixed-in-current-source",
+        "evidence": "Find-key interceptor is installed once from onStart and its document listener is registered in a DisposableCollection; retrying dynamic keybinding setup does not add another interceptor."
+      },
+      {
+        "id": "BUG-003",
+        "status": "fixed-in-current-source",
+        "evidence": "Unreadable backup handling now uses decideUnreadableBackupAction, with a dedicated unit-test suite."
+      },
+      {
+        "id": "BUG-004",
+        "status": "fixed-in-current-source",
+        "evidence": "wrapLine normalizes non-positive and non-finite widths to SPLIT_COLUMN before entering the loop."
+      },
+      {
+        "id": "BUG-005",
+        "status": "fixed-in-current-source",
+        "evidence": "Run server clips appended output to MAX_OUTPUT."
+      },
+      {
+        "id": "BUG-006",
+        "status": "fixed-in-current-source",
+        "evidence": "C-family '*' comment-prefix matching now checks the following character so dereference and generator-star code is not automatically skipped."
+      }
+    ]
+  },
+  "tooling_and_coverage_observations": [
+    {
+      "id": "STATIC-COVERAGE-001",
+      "classification": "static-analysis-automation-gap",
+      "observation": "The extension uses strict TypeScript and ESLint recommended configurations, but the inspected ESLint config does not enable a dedicated promise-safety rule set such as no-floating-promises.",
+      "implication": "The repository's lint pass is not a comprehensive async correctness analyzer. Existing promise-related candidates still require review and runtime verification."
+    },
+    {
+      "id": "STATIC-COVERAGE-002",
+      "classification": "static-analysis-automation-gap",
+      "observation": "No CodeQL workflow/configuration, Semgrep configuration, or Dependabot configuration was present in the inspected repository tree.",
+      "implication": "Dedicated data-flow/security scanning and automated dependency-update/security-alert configuration were not evidenced by repository configuration. This is an automation gap, not proof of an application vulnerability."
+    },
+    {
+      "id": "STATIC-COVERAGE-003",
+      "classification": "ci-coverage-observation",
+      "observation": "The E2E workflow runs lint and unit tests on Linux. The Windows/macOS workflow builds and smoke-tests packaged applications but does not run the full unit/E2E suite.",
+      "implication": "This corroborates existing TEST-PLATFORM-001; it is not a new item."
+    }
+  ],
+  "limitations": {
+    "github_indexed_search_used": true,
+    "local_repository_checkout_or_shell_execution_available": false,
+    "typescript_compiler_executed": false,
+    "eslint_executed": false,
+    "codeql_executed": false,
+    "semgrep_executed": false,
+    "dependency_audit_executed": false,
+    "secret_scanner_executed": false,
+    "tests_executed": false,
+    "runtime_reproductions_completed": false,
+    "notes": [
+      "The source-pattern searches were automated GitHub code-index searches, not execution of a local analyzer against a checkout.",
+      "Credential searches covered common textual indicators only and do not establish that the repository contains no secrets.",
+      "No dependency vulnerability conclusion can be drawn without a dependency database/audit run."
+    ]
+  },
+  "constraints": {
+    "application_source_modified": false,
+    "tests_modified": false,
+    "fixes_started": false,
+    "json_planning_artifact_only": true,
+    "implementation_requires_explicit_user_authorization": true
+  },
+  "conclusion": "No new unique application defect was sufficiently supported for promotion during this sweep. The static discovery pass is substantially complete. Remaining high-value work is runtime reproduction of the existing candidates, plus optional execution of actual compiler/linter/security analyzers in a checkout-enabled environment."
+}
