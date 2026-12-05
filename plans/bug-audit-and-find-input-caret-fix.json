@@ -1,0 +1,183 @@
+{
+  "plan_version": "1.0",
+  "repository": "mrhunsaker/notepadia-theia",
+  "base_branch": "main",
+  "base_commit": "7cedea0a0e4935b3287de06bf40e316c77c5670b",
+  "created_date": "2026-12-04",
+  "scope": {
+    "type": "bug_audit_and_remediation_plan",
+    "implementation_status": "plan_only",
+    "summary": "Audit the current application code and define a test-first remediation plan. The confirmed user-reported defect is caret relocation to the end of a find-dialog text field after editing at an interior cursor position."
+  },
+  "confirmed_findings": [
+    {
+      "id": "BUG-FIND-001",
+      "priority": "P1",
+      "area": "Find/Replace dialog text input caret handling",
+      "status": "reproduced_by_code_path_inspection; runtime_reproduction_pending",
+      "affected_files": [
+        "extensions/notepadia/src/browser/notepadia-find-dialog.tsx",
+        "extensions/notepadia/src/browser/notepadia-find-state.ts"
+      ],
+      "observed_behavior": "When editing a find-dialog field from an insertion point or selection in the middle of its value, pressing Backspace or Delete can move the caret to the end of the field instead of preserving the browser's resulting caret position.",
+      "code_evidence": [
+        "renderCombo renders the Find term as a controlled input and routes every onChange through setOptions.",
+        "setOptions calls findState.set(patch), then calls this.update().",
+        "The constructor subscribes to findState.onDidChange and also calls this.update() for every state change, so a single keystroke currently requests two widget updates.",
+        "renderTextInput uses the same controlled-input and update-on-every-change pattern for Replace, Filters, and Directory fields."
+      ],
+      "likely_cause": "Synchronous ReactWidget rerendering of controlled text inputs during each input event, compounded by the duplicate update path, is the leading cause of selection/caret restoration to the end. This should be confirmed in the browser before choosing the final implementation.",
+      "acceptance_criteria": [
+        "Typing, Backspace, and Delete at the beginning, middle, and end of Find what preserve the caret/selection produced by the native edit.",
+        "The same behavior holds for Replace with, Filters, and Directory fields.",
+        "Replacing a selected substring, typing over a selection, and repeated deletion do not jump the caret.",
+        "Search state, live search behavior, history, and all existing Find/Replace actions continue to work."
+      ]
+    }
+  ],
+  "remediation_plan": [
+    {
+      "step": 1,
+      "title": "Add a deterministic end-to-end regression test",
+      "priority": "P0",
+      "files_to_change": [
+        "e2e/find-dialog.cjs",
+        "e2e/dialog-helpers.cjs"
+      ],
+      "actions": [
+        "Open the Find dialog and populate the Find what field with a multi-character string.",
+        "Use the real keyboard to place the caret at an interior offset, press Backspace, and assert both the resulting value and selectionStart/selectionEnd.",
+        "Repeat with Delete, insertion in the middle, and a non-collapsed selection.",
+        "Repeat representative cases for Replace with and the Find in Files Filters and Directory inputs.",
+        "Assert the caret remains at the expected position after the UI has settled, not only immediately inside the input event."
+      ],
+      "verification": "Run the targeted e2e suite and confirm the regression test fails against the current implementation before applying the fix."
+    },
+    {
+      "step": 2,
+      "title": "Remove redundant update scheduling",
+      "priority": "P0",
+      "files_to_change": [
+        "extensions/notepadia/src/browser/notepadia-find-dialog.tsx"
+      ],
+      "actions": [
+        "Change setOptions so the findState.onDidChange subscription is the single update trigger; remove the additional direct this.update() call after findState.set(patch).",
+        "Review other state setters for duplicate update notifications before changing behavior.",
+        "Confirm that each state patch still causes one render and that listeners remain correctly disposed."
+      ],
+      "verification": "Instrument or assert render/update counts during a keystroke and verify that the duplicate update is eliminated."
+    },
+    {
+      "step": 3,
+      "title": "Preserve native text selection across controlled-input updates",
+      "priority": "P0",
+      "files_to_change": [
+        "extensions/notepadia/src/browser/notepadia-find-dialog.tsx"
+      ],
+      "actions": [
+        "Re-test after step 2; if the caret still jumps, capture the active input's selectionStart, selectionEnd, and selectionDirection before the relevant render and restore them after the DOM value is synchronized.",
+        "Prefer a React ref and a narrowly scoped post-commit restoration mechanism; avoid unconditional focus calls and avoid moving focus away from the user's active field.",
+        "Restore only when the same input remains active and its value update is caused by that input's own edit; do not overwrite deliberate caret changes, mouse placement, autocomplete selection, or focus transitions.",
+        "Handle input types that support selection APIs and guard null selection values.",
+        "Apply a shared implementation to renderCombo and renderTextInput so all dialog text fields behave consistently."
+      ],
+      "verification": "Run the regression matrix in Chromium and confirm exact caret and selection positions for Backspace, Delete, insertion, replacement selection, and rapid repeated edits."
+    },
+    {
+      "step": 4,
+      "title": "Audit dialog state and rerender behavior",
+      "priority": "P1",
+      "files_to_change": [
+        "extensions/notepadia/src/browser/notepadia-find-dialog.tsx",
+        "extensions/notepadia/src/browser/notepadia-find-state.ts"
+      ],
+      "actions": [
+        "Inspect all onChange handlers that call this.update() and all shared-state listeners for duplicate renders or focus side effects.",
+        "Verify that term, replace, filters, and directory edits do not remount the input or its datalist.",
+        "Check tab switching, history selection, dialog reopen, and focusPrimary behavior for unintended caret resets.",
+        "Keep search state as the single source of truth and avoid introducing a second unsynchronized copy of the term."
+      ],
+      "verification": "Add or extend tests for history selection, tab changes, reopen behavior, and focus retention."
+    },
+    {
+      "step": 5,
+      "title": "Run focused and full validation",
+      "priority": "P1",
+      "actions": [
+        "Run the Notepadia extension unit tests.",
+        "Run the Find dialog end-to-end suite and the broader search/replace e2e suites.",
+        "Run extension lint and TypeScript build.",
+        "Run the repository verification/build checks supported by the current environment.",
+        "Record commands, outcomes, and any environment limitations in the eventual implementation pull request."
+      ],
+      "verification": "No regressions in Find Next/Previous, Count, Find All, Replace, Replace All, Mark, Find in Files, or keyboard focus behavior."
+    },
+    {
+      "step": 6,
+      "title": "Perform a broader bug triage pass",
+      "priority": "P2",
+      "actions": [
+        "Review existing automated tests and recent code paths for uncovered regressions in editor commands, keybindings, file operations, search/replace, and persistence.",
+        "Use existing e2e suites as executable behavioral specifications and identify high-risk untested paths.",
+        "For each additional candidate, record exact file/line evidence, a reproduction, severity, and a regression test before classifying it as a confirmed bug.",
+        "Do not label speculative issues as confirmed defects."
+      ],
+      "verification": "Publish a triage list separating confirmed defects, suspected risks, and areas with no evidence of a defect."
+    }
+  ],
+  "test_matrix": [
+    {
+      "field": "Find what",
+      "operation": "Backspace at middle caret",
+      "expected": "Only the preceding character is removed; caret remains at the resulting edit position."
+    },
+    {
+      "field": "Find what",
+      "operation": "Delete at middle caret",
+      "expected": "Only the following character is removed; caret remains at the original offset."
+    },
+    {
+      "field": "Find what",
+      "operation": "Insert at middle caret",
+      "expected": "Inserted text appears at the caret; caret advances by inserted text length."
+    },
+    {
+      "field": "Find what",
+      "operation": "Replace selected substring",
+      "expected": "Selection is replaced; caret collapses immediately after replacement."
+    },
+    {
+      "field": "Replace with",
+      "operation": "Backspace/Delete/insert in middle",
+      "expected": "Native caret and selection behavior is preserved."
+    },
+    {
+      "field": "Filters and Directory",
+      "operation": "Backspace/Delete/insert in middle",
+      "expected": "Native caret and selection behavior is preserved."
+    },
+    {
+      "field": "All fields",
+      "operation": "Rapid consecutive edits",
+      "expected": "No caret jump, stale value, lost keystroke, or focus theft."
+    },
+    {
+      "field": "Find what",
+      "operation": "Select history suggestion",
+      "expected": "Selected history value is applied and focus/caret behavior remains predictable."
+    }
+  ],
+  "out_of_scope": {
+    "implementation_in_this_change": false,
+    "items": [
+      "Unrelated UI redesign",
+      "Changing search semantics or regex behavior",
+      "Large refactors of the editor or Theia integration without a demonstrated defect"
+    ]
+  },
+  "deliverables": [
+    "This JSON bug-fix plan committed on a dedicated branch.",
+    "A follow-up implementation commit with regression tests and the caret fix.",
+    "A pull request summarizing root cause, code changes, test evidence, and any remaining risks."
+  ]
+}
