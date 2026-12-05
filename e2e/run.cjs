@@ -41,6 +41,7 @@ const SUITES = [
     'menus-shortcuts',
     'session-restore',
     'column-editor',
+    'unicode-editing',
     'blank-ops',
     'search-mark',
     'macros',

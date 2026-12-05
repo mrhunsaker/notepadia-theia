@@ -142,6 +142,9 @@ describe('wrapLine / splitLines', () => {
     it('ignores a trailing carriage return when wrapping CRLF lines', () => {
         assert.deepEqual(splitLines('one two\r\nthree'.split('\n'), 10), ['one two', 'three']);
     });
+    it('does not split a supplementary Unicode character at a wrap boundary', () => {
+        assert.deepEqual(wrapLine('abc😀def', 4), ['abc😀', 'def']);
+    });
 });
 
 describe('removeConsecutiveDuplicateLines', () => {

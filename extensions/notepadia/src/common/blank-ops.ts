@@ -105,20 +105,22 @@ export function wrapLine(line: string, width: number = SPLIT_COLUMN): string[] {
     // degrades to the default column rather than hanging.
     const columns = width > 0 && Number.isFinite(width) ? Math.floor(width) : SPLIT_COLUMN;
     const out: string[] = [];
-    let rest = line;
+    // Work in Unicode code points, not UTF-16 code units, so a hard-wrap
+    // boundary can never split a supplementary character's surrogate pair.
+    let rest = Array.from(line);
     while (rest.length > columns) {
         const slice = rest.slice(0, columns);
         const breakAt = slice.lastIndexOf(' ');
         if (breakAt > 0) {
-            out.push(slice.slice(0, breakAt));
+            out.push(slice.slice(0, breakAt).join(''));
             rest = rest.slice(breakAt + 1);
         } else {
-            out.push(slice);
+            out.push(slice.join(''));
             rest = rest.slice(columns);
         }
     }
     if (rest.length > 0 || out.length === 0) {
-        out.push(rest);
+        out.push(rest.join(''));
     }
     return out;
 }

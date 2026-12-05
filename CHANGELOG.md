@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Supplementary Unicode characters remain intact in text-editing operations.** Overtype replaces the full UTF-16 width of the character under the caret, repeated Column Editor mode cycles complete Unicode code points, and Split Lines never wraps between surrogate halves. Unit and editor E2E coverage exercise emoji cases.
 - **Transient workspace filesystem errors no longer erase recent roots.** Only `ENOENT` and `ENOTDIR` prune a saved root; access and I/O failures preserve it in the MRU while skipping it for the current startup selection. Unit tests cover definitive versus ambiguous stat errors.
 - **Session restore opens the selected active document only once.** The active file is ordered last so it receives focus without a second open attempt; failures opening any session file, including the active one, stay inside the per-file warning handler.
 - **Rejected process-launch requests now report through the Run command UI.** IPC or Run-service promise failures are caught at the execution boundary and shown as a command-specific error instead of escaping the dialog/menu's fire-and-forget handlers as unhandled rejections.
