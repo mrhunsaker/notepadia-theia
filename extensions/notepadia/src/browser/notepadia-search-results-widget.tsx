@@ -4,6 +4,7 @@ import { ApplicationShell, OpenerService, ReactWidget, open } from '@theia/core/
 import { NavigatableWidget } from '@theia/core/lib/browser/navigatable-types';
 import { URI } from '@theia/core/lib/common/uri';
 import { EditorWidget } from '@theia/editor/lib/browser';
+import { MessageService } from '@theia/core/lib/common/message-service';
 import * as monaco from '@theia/monaco-editor-core';
 import { MonacoEditor } from '@theia/monaco/lib/browser/monaco-editor';
 
@@ -134,7 +135,8 @@ export class NotepadiaSearchResultsWidget extends ReactWidget {
 
     constructor(
         @inject(ApplicationShell) protected readonly shell: ApplicationShell,
-        @inject(OpenerService) protected readonly openerService: OpenerService
+        @inject(OpenerService) protected readonly openerService: OpenerService,
+        @inject(MessageService) protected readonly messageService: MessageService
     ) {
         super();
         this.id = NotepadiaSearchResultsWidget.ID;
@@ -346,11 +348,18 @@ export class NotepadiaSearchResultsWidget extends ReactWidget {
      */
     protected async revealHit(hit: NotepadiaSearchHit, focusEditor: boolean): Promise<void> {
         const uri = new URI(hit.uri);
-        const widget = await open(this.openerService, uri);
-        if (!NavigatableWidget.is(widget)) {
+        let widget: EditorWidget | undefined;
+        try {
+            widget = await open(this.openerService, uri) as EditorWidget;
+        } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error);
+            this.messageService.error(`Could not open search result ${uri.path.base}: ${reason}`);
             return;
         }
-        const editor = widget as EditorWidget;
+        if (!widget || !NavigatableWidget.is(widget)) {
+            return;
+        }
+        const editor = widget;
         const control = MonacoEditor.get(editor)?.getControl();
         if (!control) {
             return;
