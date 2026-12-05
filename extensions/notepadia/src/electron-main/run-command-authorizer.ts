@@ -6,6 +6,7 @@ export const NotepadiaRunAuthorizer = Symbol('NotepadiaRunAuthorizer');
 
 export interface NotepadiaRunAuthorizer {
     authorize(command: string, cwd?: string): Promise<boolean>;
+    clearApprovals(): Promise<void>;
 }
 
 export interface RunCommandApprovalPrompt {
@@ -90,10 +91,14 @@ export class RunCommandAuthorizer implements NotepadiaRunAuthorizer {
         if (typeof command !== 'string' || command.trim().length === 0) {
             return false;
         }
+        if (this.clearing) {
+            await this.clearing;
+        }
+        const generation = this.generation;
         const normalizedCwd = cwd ? path.resolve(cwd) : '';
         const key = createHash('sha256').update(command).update('\0').update(normalizedCwd).digest('hex');
         if (await this.store.has(key)) {
-            return true;
+            return generation === this.generation;
         }
         const pending = this.pending.get(key);
         if (pending) {

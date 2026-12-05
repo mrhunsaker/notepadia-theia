@@ -51,7 +51,7 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
                     type: 'warning',
                     title: 'Allow Run command?',
                     message: 'Allow Notepadia to run this command?',
-                    detail: `Command:\n${command}\n\nWorking directory:\n${cwd || '(default)'}`,
+                    detail: `Command:\n${command}\n\nWorking directory:\n${cwd}`,
                     buttons: ['Allow this command', 'Deny'],
                     defaultId: 1,
                     cancelId: 1,
