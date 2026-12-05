@@ -32,6 +32,7 @@ export class NotepadiaDocumentListWidget extends BaseWidget {
     protected readonly emptyNode: HTMLDivElement;
     protected readonly saveableSubscriptions: Map<string, DisposableCollection> = new Map();
     protected filterText = '';
+    protected listenersWired = false;
 
     constructor(
         @inject(NotepadiaOpenDocuments) protected readonly documents: NotepadiaOpenDocuments
@@ -96,6 +97,10 @@ export class NotepadiaDocumentListWidget extends BaseWidget {
     }
 
     protected wireListeners(): void {
+        if (this.listenersWired) {
+            return;
+        }
+        this.listenersWired = true;
         this.toDispose.push(this.documents.onDidChange(() => {
             this.watchDirty();
             this.update();
