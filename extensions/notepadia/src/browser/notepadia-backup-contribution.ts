@@ -68,6 +68,9 @@ export class NotepadiaBackupContribution implements FrontendApplicationContribut
     /** Per-widget debounce handles, so typing does not write on every keystroke. */
     protected readonly pendingWrites = new Map<string, ReturnType<typeof setTimeout>>();
 
+    /** Per-widget subscriptions are released as soon as their editor closes. */
+    protected readonly widgetDisposables = new Map<Widget, DisposableCollection>();
+
     protected readonly onDidRestoreEmitter = new Emitter<readonly BackupRecord[]>();
     readonly onDidRestore: Event<readonly BackupRecord[]> = this.onDidRestoreEmitter.event;
 
@@ -118,6 +121,10 @@ export class NotepadiaBackupContribution implements FrontendApplicationContribut
             clearTimeout(handle);
         }
         this.pendingWrites.clear();
+        for (const disposables of this.widgetDisposables.values()) {
+            disposables.dispose();
+        }
+        this.widgetDisposables.clear();
         this.toDispose.dispose();
     }
 
@@ -392,6 +399,9 @@ export class NotepadiaBackupContribution implements FrontendApplicationContribut
         }
         this.toDispose.push(this.shell.onDidAddWidget(widget => this.watchWidget(widget)));
         this.toDispose.push(this.shell.onDidRemoveWidget(widget => {
+            const subscriptions = this.widgetDisposables.get(widget);
+            subscriptions?.dispose();
+            this.widgetDisposables.delete(widget);
             const key = this.keyFor(widget as EditorWidget);
             if (!key) {
                 return;
@@ -417,15 +427,17 @@ export class NotepadiaBackupContribution implements FrontendApplicationContribut
     }
 
     protected watchWidget(widget: Widget): void {
-        if (!Saveable.isSource(widget)) {
+        if (!Saveable.isSource(widget) || this.widgetDisposables.has(widget)) {
             return;
         }
+        const disposables = new DisposableCollection();
+        this.widgetDisposables.set(widget, disposables);
         const saveable = widget.saveable;
         // `onContentChanged` is the debounced-friendly signal; `onDirtyChanged`
         // is what tells us a save happened, which must clear the backup now
         // rather than waiting out the timer.
-        this.toDispose.push(saveable.onContentChanged(() => this.arm(widget as EditorWidget)));
-        this.toDispose.push(saveable.onDirtyChanged(() => void this.capture(widget as EditorWidget)));
+        disposables.push(saveable.onContentChanged(() => this.arm(widget as EditorWidget)));
+        disposables.push(saveable.onDirtyChanged(() => void this.capture(widget as EditorWidget)));
     }
 
     protected arm(widget: EditorWidget): void {
