@@ -2,6 +2,7 @@
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const {
     RpcConnectionHandler,
     RpcProxyFactory
@@ -92,7 +93,7 @@ describe('Notepadia Run RPC transport', () => {
             authorize: async (command, cwd) => {
                 authorizationCalls++;
                 assert.equal(command, 'unapproved-command');
-                assert.equal(cwd, '/workspace');
+                assert.equal(cwd, path.resolve('/workspace'));
                 return false;
             }
         });

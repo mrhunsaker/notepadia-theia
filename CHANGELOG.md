@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Make the Run server test's working-directory assertion platform-neutral.** The main-process service resolves the supplied directory using the host OS path rules, so the test now compares against `path.resolve()` instead of assuming POSIX separators. This keeps the Windows CI matrix meaningful.
+- **Make the Run server test's working-directory assertion platform-neutral.** The main-process service resolves the supplied directory using the host OS path rules, so both the direct process-boundary test and the RPC authorization test now compare against `path.resolve()` instead of assuming POSIX separators. This keeps the Windows CI matrix meaningful.
 
 - **Restore the backup capture-generation field required by stale-capture protection.** The existing capture code uses per-document generation tokens to prevent older asynchronous snapshots from replacing newer ones; the missing class field caused the extension TypeScript build to fail. The declaration is restored so the test and build workflows can run.
 
