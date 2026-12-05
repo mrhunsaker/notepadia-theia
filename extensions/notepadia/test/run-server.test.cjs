@@ -6,6 +6,7 @@ const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 const childProcess = require('node:child_process');
 const { NotepadiaRunServer } = require('../lib/electron-main/notepadia-run-server.js');
+const allowAll = { authorize: async () => true };
 
 class FakeChild extends EventEmitter {
     constructor() {
@@ -24,7 +25,7 @@ describe('NotepadiaRunServer', () => {
             return child;
         });
 
-        const resultPromise = new NotepadiaRunServer().run('npm test', '/workspace');
+        const resultPromise = new NotepadiaRunServer(allowAll).run('npm test', '/workspace');
         child.stdout.write('standard output');
         child.stderr.write(' diagnostic');
         child.emit('close', 7);
@@ -50,7 +51,7 @@ describe('NotepadiaRunServer', () => {
             return child;
         });
 
-        const resultPromise = new NotepadiaRunServer().run('node --version');
+        const resultPromise = new NotepadiaRunServer(allowAll).run('node --version');
         child.emit('close', 0);
 
         assert.deepEqual(await resultPromise, { launched: true });
@@ -61,7 +62,7 @@ describe('NotepadiaRunServer', () => {
         const child = new FakeChild();
         t.mock.method(childProcess, 'spawn', () => child);
 
-        const resultPromise = new NotepadiaRunServer().run('missing-command');
+        const resultPromise = new NotepadiaRunServer(allowAll).run('missing-command');
         child.emit('error', new Error('ENOENT'));
 
         assert.deepEqual(await resultPromise, { launched: false, message: 'ENOENT' });
@@ -72,7 +73,7 @@ describe('NotepadiaRunServer', () => {
             throw new Error('spawn rejected');
         });
 
-        assert.deepEqual(await new NotepadiaRunServer().run('invalid'), {
+        assert.deepEqual(await new NotepadiaRunServer(allowAll).run('invalid'), {
             launched: false,
             message: 'spawn rejected'
         });
@@ -82,7 +83,7 @@ describe('NotepadiaRunServer', () => {
         const child = new FakeChild();
         t.mock.method(childProcess, 'spawn', () => child);
 
-        const resultPromise = new NotepadiaRunServer().run('noisy-command');
+        const resultPromise = new NotepadiaRunServer(allowAll).run('noisy-command');
         child.stdout.write('a'.repeat(48 * 1024));
         child.stderr.write('b'.repeat(48 * 1024));
         child.emit('close', 0);
@@ -97,7 +98,7 @@ describe('NotepadiaRunServer', () => {
         const child = new FakeChild();
         t.mock.method(childProcess, 'spawn', () => child);
 
-        const resultPromise = new NotepadiaRunServer().run('racing-command');
+        const resultPromise = new NotepadiaRunServer(allowAll).run('racing-command');
         child.emit('error', new Error('launch failed'));
         child.emit('close', 0);
 

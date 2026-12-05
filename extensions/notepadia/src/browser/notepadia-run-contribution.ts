@@ -8,7 +8,6 @@ import {
     MessageService
 } from '@theia/core/lib/common';
 import { DisposableCollection } from '@theia/core/lib/common/disposable';
-import { PreferenceService } from '@theia/core/lib/common/preferences';
 import { AbstractDialog } from '@theia/core/lib/browser/dialogs';
 import { Message } from '@theia/core/lib/browser/widgets';
 import { FrontendApplicationContribution } from '@theia/core/lib/browser/frontend-application-contribution';
@@ -45,8 +44,6 @@ export interface SavedRunCommand {
     readonly name: string;
     readonly command: string;
 }
-
-export const NOTEPADIA_RUN_ALLOW_PROCESS_PREFERENCE = 'notepadia.run.allowProcessLaunch';
 
 const RUN_MENU = ['menubar', '6bb_run'];
 const SAVED_COMMAND_PREFIX = 'notepadia.run.saved.';
@@ -329,7 +326,7 @@ class NotepadiaManageRunDialog extends AbstractDialog<undefined> {
  * menu is honest about that instead of being a dead end: a `http://`/`https://`
  * command opens in a new tab, and anything else says plainly that launching a
  * program needs the desktop build. The desktop build can actually launch, but
- * only behind the `notepadia.run.allowProcessLaunch` preference, because running
+ * only after Electron main obtains explicit per-command approval, because running
  * an arbitrary saved command is a genuine security surface.
  *
  * The menu is registered only when there is at least one thing it can do, so a
@@ -342,7 +339,6 @@ export class NotepadiaRunContribution implements CommandContribution, MenuContri
     protected static readonly MENU = RUN_MENU;
     protected static readonly COMMAND_PREFIX = SAVED_COMMAND_PREFIX;
     protected static readonly MAX_SAVED_IN_MENU = MAX_SAVED_IN_MENU;
-    protected static readonly ALLOW_PROCESS_PREFERENCE = NOTEPADIA_RUN_ALLOW_PROCESS_PREFERENCE;
 
     protected saved: SavedRunCommand[] = [];
     protected lastCommand = '';
@@ -355,7 +351,6 @@ export class NotepadiaRunContribution implements CommandContribution, MenuContri
         @inject(MenuModelRegistry) protected readonly menuRegistry: MenuModelRegistry,
         @inject(StorageService) protected readonly storageService: StorageService,
         @inject(MessageService) protected readonly messageService: MessageService,
-        @inject(PreferenceService) protected readonly preferenceService: PreferenceService,
         @inject(NotepadiaRunService) @optional() protected readonly runService?: NotepadiaRunService
     ) { }
 
@@ -415,10 +410,6 @@ export class NotepadiaRunContribution implements CommandContribution, MenuContri
         return this.runService !== undefined;
     }
 
-    protected processLaunchAllowed(): boolean {
-        return this.preferenceService.get<boolean>(NotepadiaRunContribution.ALLOW_PROCESS_PREFERENCE, false);
-    }
-
     // --------------------------------------------------------------- execution
 
     protected async execute(raw: string): Promise<void> {
@@ -431,7 +422,7 @@ export class NotepadiaRunContribution implements CommandContribution, MenuContri
             this.openUrl(expanded);
             return;
         }
-        if (this.canSpawn() && this.processLaunchAllowed()) {
+        if (this.canSpawn()) {
             try {
                 await this.spawn(expanded);
             } catch (error) {
@@ -441,11 +432,6 @@ export class NotepadiaRunContribution implements CommandContribution, MenuContri
                 const reason = error instanceof Error ? error.message : String(error);
                 this.messageService.error(`Could not run "${expanded}": ${reason}`);
             }
-            return;
-        }
-        if (this.canSpawn()) {
-            this.messageService.info(
-                'Launching programs is turned off. Turn on "notepadia.run.allowProcessLaunch" in Settings to run commands on this computer.');
             return;
         }
         this.messageService.info(
