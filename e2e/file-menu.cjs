@@ -58,11 +58,23 @@ async function activateTabBehindDialog(page, title) {
     return page.evaluate(title => {
         const label = Array.from(document.querySelectorAll('.lm-TabBar .lm-TabBar-tabLabel'))
             .find(element => (element.textContent || '').trim() === title);
-        if (!label) {
+        const tab = label?.closest('.lm-TabBar-tab');
+        if (!tab) {
             return false;
         }
-        label.click();
-        return true;
+        const rect = tab.getBoundingClientRect();
+        const event = {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            clientX: rect.left + rect.width / 2,
+            clientY: rect.top + rect.height / 2
+        };
+        // Lumino activates tabs from its mouse event sequence; HTMLElement.click()
+        // does not exercise that path and would leave the original tab active.
+        tab.dispatchEvent(new MouseEvent('mousedown', event));
+        tab.dispatchEvent(new MouseEvent('mouseup', event));
+        return tab.classList.contains('lm-mod-current');
     }, title);
 }
 

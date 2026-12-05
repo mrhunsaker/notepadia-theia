@@ -68,9 +68,6 @@ export class NotepadiaBackupContribution implements FrontendApplicationContribut
     /** Per-widget debounce handles, so typing does not write on every keystroke. */
     protected readonly pendingWrites = new Map<string, ReturnType<typeof setTimeout>>();
 
-    /** Latest in-flight capture token per document; stale async work cannot commit. */
-    protected readonly captureTokens = new Map<string, object>();
-
     /** Per-widget subscriptions are released as soon as their editor closes. */
     protected readonly widgetDisposables = new Map<Widget, DisposableCollection>();
 
@@ -124,7 +121,6 @@ export class NotepadiaBackupContribution implements FrontendApplicationContribut
             clearTimeout(handle);
         }
         this.pendingWrites.clear();
-        this.captureTokens.clear();
         for (const disposables of this.widgetDisposables.values()) {
             disposables.dispose();
         }
@@ -425,9 +421,6 @@ export class NotepadiaBackupContribution implements FrontendApplicationContribut
         }
         this.toDispose.push(this.shell.onDidAddWidget(widget => this.watchWidget(widget)));
         this.toDispose.push(this.shell.onDidRemoveWidget(widget => {
-            const subscriptions = this.widgetDisposables.get(widget);
-            subscriptions?.dispose();
-            this.widgetDisposables.delete(widget);
             const key = this.keyFor(widget as EditorWidget);
             if (!key) {
                 return;
