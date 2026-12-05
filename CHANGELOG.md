@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Windows and macOS now run the extension lint and unit-test suites on every push and pull request.** A dedicated CI matrix provides native-platform coverage without duplicating the longer Linux browser E2E jobs.
+
 - **Electron Run process-launch behavior now has automated main-process boundary tests.** The tests cover spawn arguments, working-directory handling, output collection and limits, exit codes, synchronous and asynchronous launch failures, and competing terminal events.
 
 - **Local-files lifecycle hooks are now registered with the frontend application.** The contribution's start/stop cleanup handlers run reliably, so editor-tab handle cleanup and listener disposal are not skipped.
