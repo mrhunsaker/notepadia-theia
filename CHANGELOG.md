@@ -4,6 +4,8 @@
 
 - **Restore the backup capture-generation field required by stale-capture protection.** The existing capture code uses per-document generation tokens to prevent older asynchronous snapshots from replacing newer ones; the missing class field caused the extension TypeScript build to fail. The declaration is restored so the test and build workflows can run.
 
+- **Electron Run now has RPC transport integration coverage.** Tests route renderer-style service proxy calls through Theia's `RpcConnectionHandler` and RPC framing to the Electron-main service, asserting request arguments, returned results, main-process authorization, and error propagation. The test uses an in-memory channel pair and does not claim to launch a packaged Electron application or exercise Electron's native IPC adapter.
+
 - **Run commands now require per-command approval in Electron main.** The renderer no longer controls process-launch authorization. A native confirmation shows the exact command and resolved working directory; approval is persisted for that pair in the desktop user's application data, can be revoked with Run > Clear Approved Run Commands..., and failed persistence denies execution. The old renderer preference is removed. Unit tests cover approval reuse, command/directory scoping, denial and fail-closed persistence.
 
 - **File Rename now keeps the editor that initiated the command.** If another tab becomes active while the Rename dialog is open, the move still carries the initiating tab's latest buffer rather than copying text from the newly active tab. The File menu E2E suite covers this interleaving.
