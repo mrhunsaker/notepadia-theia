@@ -1,4 +1,5 @@
 import { inject, injectable } from '@theia/core/shared/inversify';
+import { DisposableCollection } from '@theia/core/lib/common/disposable';
 import {
     Command,
     CommandContribution,
@@ -13,8 +14,10 @@ import { URI } from '@theia/core/lib/common/uri';
 import { EnvVariablesServer } from '@theia/core/lib/common/env-variables';
 import { MessageService } from '@theia/core/lib/common/message-service';
 import {
+    ApplicationShell,
     CommonCommands,
     CommonMenus,
+    FrontendApplicationContribution,
     OpenerService,
     open
 } from '@theia/core/lib/browser';
@@ -207,9 +210,10 @@ function usesNativeDialogs(): boolean {
  * file, and uploads read the picked files straight off disk.
  */
 @injectable()
-export class NotepadiaLocalFilesContribution implements CommandContribution, MenuContribution {
+export class NotepadiaLocalFilesContribution implements CommandContribution, MenuContribution, FrontendApplicationContribution {
 
     protected readonly handles = new Map<string, FileSystemHandleLike>();
+    protected readonly toDispose = new DisposableCollection();
 
     /** The last directory the browser picker resumed in (I2). */
     protected readonly lastDirectory = new LastDirectoryStore();
@@ -222,8 +226,26 @@ export class NotepadiaLocalFilesContribution implements CommandContribution, Men
         @inject(FileDialogService) protected readonly fileDialogService: FileDialogService,
         @inject(WorkspaceService) protected readonly workspaceService: WorkspaceService,
         @inject(EnvVariablesServer) protected readonly envVariablesServer: EnvVariablesServer,
-        @inject(MessageService) protected readonly messageService: MessageService
+        @inject(MessageService) protected readonly messageService: MessageService,
+        @inject(ApplicationShell) protected readonly shell: ApplicationShell
     ) { }
+
+    onStart(): void {
+        this.toDispose.push(this.shell.onDidRemoveWidget(widget => {
+            if (!NavigatableWidget.is(widget)) {
+                return;
+            }
+            const uri = NavigatableWidget.getUri(widget);
+            if (uri) {
+                this.handles.delete(uri.toString());
+            }
+        }));
+    }
+
+    onStop(): void {
+        this.toDispose.dispose();
+        this.handles.clear();
+    }
 
     // ---------------------------------------------------------------- commands
 

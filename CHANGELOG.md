@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Local File System Access handles are released when their editor tabs close.** The local-files contribution now removes the URI-to-handle entry on shell widget removal and clears remaining references at shutdown, avoiding retention of closed file handles for the entire session.
 - **Incremental Search focus retries are cancelled when the bar closes or detaches.** A retry generation prevents delayed callbacks from an earlier search session from focusing a later widget instance; the E2E suite forces delayed focus and closes while retries are pending.
 - **Crash-backup editor subscriptions are now scoped to each widget.** Closing a tab disposes its content/dirty listeners immediately, and shutdown disposes any remaining per-widget collections; repeated attachment no longer accumulates subscriptions for the same editor.
 - **File-tree drop handling now runs before the window-level upload fallback.** The global file-drop listener moved from capture to bubble phase, allowing target components to call `preventDefault()` and stop propagation before the fallback considers the drop. The local-files E2E suite checks this event ordering.
