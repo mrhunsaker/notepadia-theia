@@ -346,6 +346,31 @@ async function seedRememberedPickerDirectory(page, value) {
 
     assert('the File System Access API can be stubbed out for the fallback path', await stubFileSystemAccess(page));
 
+    // Simulate a platform that returns focus from the native picker without
+    // firing either input change or cancel. The fallback must settle and clean
+    // up the hidden input rather than leaving the command pending forever.
+    await page.evaluate(() => {
+        window.__originalInputClick = HTMLInputElement.prototype.click;
+        HTMLInputElement.prototype.click = function () {
+            if (this.type === 'file' && this.multiple && this.style.display === 'none') {
+                window.dispatchEvent(new Event('blur'));
+                window.dispatchEvent(new Event('focus'));
+                return;
+            }
+            return window.__originalInputClick.call(this);
+        };
+    });
+    await clickMenuItem(page, 'File', 'Open from Computer');
+    await sleep(150);
+    const pickerCleaned = await page.evaluate(() => {
+        const clean = !Array.from(document.querySelectorAll('input[type="file"]'))
+            .some(input => input.style.display === 'none');
+        HTMLInputElement.prototype.click = window.__originalInputClick;
+        return clean;
+    });
+    assert('a focus-only picker dismissal settles and removes the hidden input', pickerCleaned);
+
+
     // Acceptance criterion 3: the File menu must make the two storages legible.
     const entries = await fileMenuEntries(page);
     // D7: no entry anywhere is labeled 'Open...' any more, so the verb cannot
