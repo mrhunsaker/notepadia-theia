@@ -322,6 +322,28 @@ async function seedRememberedPickerDirectory(page, value) {
     const { browser, page, errors } = await launchPage({ viewport: { width: 1440, height: 1000 } });
     await goto(page);
 
+    // A target component (such as the file tree) gets the first opportunity to
+    // handle a drop. Its preventDefault/stopPropagation must run before the
+    // window-level fallback listener.
+    const targetHandledDrop = await page.evaluate(() => {
+        const transfer = new DataTransfer();
+        transfer.items.add(new File(['drop payload'], 'handled-by-target.txt', { type: 'text/plain' }));
+        document.body.addEventListener('drop', event => {
+            event.preventDefault();
+            event.stopPropagation();
+        }, { once: true });
+        const event = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer });
+        document.body.dispatchEvent(event);
+        return event.defaultPrevented;
+    });
+    assert('a target-handled file drop is marked as handled', targetHandledDrop);
+    await sleep(300);
+    const dropMessages = await page.$eval('.theia-notification-message',
+        els => els.map(el => (el.textContent || '').trim()));
+    assert('the window fallback does not intercept a target-handled drop',
+        !dropMessages.some(message => message.includes('Dropped files cannot be opened directly')),
+        JSON.stringify(dropMessages));
+
     assert('the File System Access API can be stubbed out for the fallback path', await stubFileSystemAccess(page));
 
     // Acceptance criterion 3: the File menu must make the two storages legible.

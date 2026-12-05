@@ -9,8 +9,8 @@ import { FrontendApplicationContribution } from '@theia/core/lib/browser';
  * avoid silently swallowing a drop, we intercept drops that no other component
  * handled (event.defaultPrevented is false) and offer the built-in
  * "Upload Files..." flow, which copies the files into the workspace where they
- * can be opened like any other file. Drops targeting the file tree keep their
- * own native handling.
+ * can be opened like any other file. The listener runs in the bubble phase so
+ * file-tree target handlers can prevent the event before it reaches the window.
  */
 @injectable()
 export class NotepadiaDropContribution implements FrontendApplicationContribution {
@@ -39,6 +39,6 @@ export class NotepadiaDropContribution implements FrontendApplicationContributio
                     void this.commands.executeCommand('file.upload');
                 }
             });
-        }, true);
+        }, false);
     }
 }
