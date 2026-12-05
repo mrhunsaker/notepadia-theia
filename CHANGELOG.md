@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Search Mark no longer retains closed editor controls.** When an editor widget is removed, its matching decoration collection is cleared and removed from the URI map while lightweight mark ranges remain available for a later reopen. Contribution listeners and remaining collections are also disposed at shutdown.
 - **Electron now truly falls back when a supplied file path cannot be inspected.** A `stat()` failure clears the resolved path before window selection, preventing the invalid file path from being reused as a workspace root; second-instance launches also open the default window in this case.
 - **A late IndexedDB success after a blocked backup-store open now closes its connection.** The open request tracks promise settlement; if another window later releases the version lock, the otherwise-unreachable database connection is closed instead of blocking future upgrades.
 - **Crash-backup watching now responds when the preference is enabled mid-session.** Editor listeners are installed independently of the initial setting, while capture/debounce and close cleanup remain gated by the current preference; users no longer need to restart after turning backups on.
