@@ -35,12 +35,15 @@ export class NotepadiaElectronMainApplication extends ElectronMainApplication {
                 }
             } catch (error) {
                 console.error(`Could not inspect the file. "${options.file}" is not a valid 'file' option. Falling back to the default workspace location.`, error);
+                filePath = undefined;
             }
+        }
 
+        if (filePath !== undefined) {
             await this.openWindowWithWorkspace(filePath);
         } else if (options.secondInstance === false) {
             await this.openWindowWithWorkspace(''); // restore previous workspace.
-        } else if (options.file === undefined) {
+        } else {
             await this.openDefaultWindow();
         }
     }
