@@ -48,6 +48,9 @@ describe('columnTextsFor (repeated mode)', () => {
     it('returns empty rows for an empty repeated text', () => {
         assert.deepEqual(columnTextsFor(textConfig({ mode: 'repeated', text: '' }), 3), ['', '', '']);
     });
+    it('cycles supplementary Unicode characters without splitting surrogate pairs', () => {
+        assert.deepEqual(columnTextsFor(textConfig({ mode: 'repeated', text: 'A😀B' }), 4), ['A', '😀', 'B', 'A']);
+    });
 });
 
 describe('computePadWidth', () => {

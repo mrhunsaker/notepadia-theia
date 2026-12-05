@@ -54,7 +54,10 @@ export function textForIndex(
             if (!config.text) {
                 return '';
             }
-            return config.text[index % config.text.length];
+            // String indexes address UTF-16 code units; cycle over complete
+            // Unicode code points so supplementary characters stay intact.
+            const characters = Array.from(config.text);
+            return characters[index % characters.length];
         }
         default:
             return config.text;

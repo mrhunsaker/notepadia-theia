@@ -86,7 +86,7 @@ export class NotepadiaOvertypeContribution implements CommandContribution, Front
         if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) {
             return;
         }
-        if (e.key.length !== 1) {
+        if (Array.from(e.key).length !== 1) {
             return;
         }
         const model = control.getModel();
@@ -103,16 +103,21 @@ export class NotepadiaOvertypeContribution implements CommandContribution, Front
             return;
         }
         const lineText = model.getLineContent(position.lineNumber);
-        if (position.column > lineText.length) {
+        const offset = position.column - 1;
+        if (offset >= lineText.length) {
             // No character to the right (end of line): let Monaco insert.
             return;
         }
+        const codePoint = lineText.codePointAt(offset);
+        const existingWidth = codePoint !== undefined && codePoint > 0xFFFF ? 2 : 1;
 
         e.preventDefault();
         e.stopPropagation();
         const text = e.key;
         control.executeEdits('notepadia.overtype', [{
-            range: new monaco.Range(position.lineNumber, position.column, position.lineNumber, position.column + 1),
+            // Monaco columns are UTF-16 based; replace both code units when
+            // the existing character is supplementary-plane Unicode.
+            range: new monaco.Range(position.lineNumber, position.column, position.lineNumber, position.column + existingWidth),
             text
         }]);
         control.setPosition(new monaco.Position(position.lineNumber, position.column + text.length));
