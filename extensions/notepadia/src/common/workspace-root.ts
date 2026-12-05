@@ -23,3 +23,15 @@ export function isRestorableWorkspaceRoot(stat: WorkspaceRootStat | undefined, f
     }
     return stat.isDirectory() || (stat.isFile() && isWorkspaceFilePath(filePath));
 }
+
+/**
+ * Whether a failed stat proves that a saved workspace path is gone. Access
+ * and I/O errors are not proof of absence and must not cause MRU deletion.
+ */
+export function isMissingWorkspaceRootError(error: unknown): boolean {
+    if (!error || typeof error !== 'object') {
+        return false;
+    }
+    const code = (error as { code?: unknown }).code;
+    return code === 'ENOENT' || code === 'ENOTDIR';
+}
