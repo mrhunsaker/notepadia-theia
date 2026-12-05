@@ -1,0 +1,72 @@
+{
+  "title": "File-operation external mutation and overwrite race audit",
+  "repository": "mrhunsaker/notepadia-theia",
+  "base_branch": "main",
+  "base_commit": "7cedea0a0e4935b3287de06bf40e316c77c5670b",
+  "planning_branch": "plan/find-input-caret-and-bug-audit",
+  "status": "static-audit-candidate; implementation-not-authorized",
+  "findings": [
+    {
+      "id": "BUG-FILE-002",
+      "priority": "P2",
+      "classification": "conditional external-filesystem concurrency risk; static code-path confirmed, runtime reproduction pending",
+      "title": "Rename and Save a Copy overwrite targets without revalidating after user confirmation",
+      "locations": [
+        {
+          "path": "extensions/notepadia/src/browser/notepadia-file-operations-contribution.ts",
+          "symbols": [
+            "rename()",
+            "saveCopyAs()",
+            "confirmReplace()",
+            "confirmOverwrite()"
+          ]
+        }
+      ],
+      "evidence": [
+        "rename() checks fileService.exists(target), optionally awaits confirmReplace(target), then invokes fileService.move(source, target, { overwrite: true }).",
+        "saveCopyAs() checks/asks about an existing target, then later calls fileService.write(target, text, { encoding }) without comparing the target's prior identity/version/content.",
+        "The target can be modified or replaced by another process after the existence check or while the confirmation dialog is open. Rename unconditionally permits overwrite at the final move step.",
+        "Current e2e/file-menu.cjs tests ordinary rename and refusal to overwrite a dirty open editor, but do not simulate external target creation/replacement between the check/confirmation and the destructive operation."
+      ],
+      "impact": "A file created or changed externally during the confirmation interval can be overwritten by Rename or Save a Copy As without the user having confirmed the newly arrived version. This is a narrow race requiring concurrent external filesystem activity; it is not evidence of a routine data-loss path.",
+      "proposedRemediation": [
+        "Use provider-supported etag/version metadata where available and re-resolve the target immediately before mutation.",
+        "If the target's existence or version differs from the state shown to the user, abort and ask again rather than proceeding with overwrite:true.",
+        "If the provider cannot supply a stable version token, document the remaining race and prefer a no-clobber move/create primitive where feasible."
+      ],
+      "requiredVerification": [
+        "Add a deterministic FileService test double that creates or replaces the target after confirmReplace/confirmOverwrite resolves but before move/write.",
+        "Assert the concurrent target remains intact and the operation reports a conflict or requests renewed confirmation.",
+        "Check provider semantics for overwrite:true and conditional writes across local and remote workspace providers."
+      ]
+    }
+  ],
+  "reviewed_without_new_findings": [
+    {
+      "path": "extensions/notepadia/src/browser/notepadia-encoding-contribution.ts",
+      "notes": "Encoding commands capture the target widget/editor before awaiting setEncoding, so tab switching does not redirect the operation. The UTF-8 BOM helper synchronizes the document after its manual write. Its catch logs failure rather than surfacing it; this is a user-feedback weakness, but no independent data-integrity defect was established in this pass."
+    },
+    {
+      "path": "extensions/notepadia/src/browser/notepadia-view-contribution.ts",
+      "notes": "The focused-pane lookup is used for view commands; editor wiring retries are bounded. Pending retry timers are not explicitly cancelled on widget removal, but no persistent or user-visible failure was established. End-of-line watcher cleanup is tied to widget removal."
+    },
+    {
+      "path": "extensions/notepadia/src/browser/notepadia-file-operations-contribution.ts",
+      "notes": "Save a Copy As retains a model reference rather than re-reading the current active editor after the dialog; this differs from the known rename source/current-model mismatch. Delete acts on the captured editor. Existing E2E covers ordinary operations and dirty-target rename refusal, not concurrent external mutations."
+    },
+    {
+      "path": "extensions/notepadia/src/browser/notepadia-local-files-contribution.ts",
+      "notes": "The snapshot/write/mark-clean race remains BUG-LOCAL-003. The handle map retention remains BUG-LOCAL-HANDLE-001. Upload validates and uses the selected destination consistently, with the filesystem-root containment edge case separately tracked as BUG-LOCAL-002."
+    },
+    {
+      "path": "extensions/notepadia/src/browser/notepadia-session-contribution.ts",
+      "notes": "The duplicate active-file open outside the per-file catch remains BUG-SESSION-001; no additional session mutation defect established."
+    }
+  ],
+  "verification_status": {
+    "application_source_modified": false,
+    "tests_modified": false,
+    "tests_executed": false,
+    "runtime_reproductions_completed": false
+  }
+}
