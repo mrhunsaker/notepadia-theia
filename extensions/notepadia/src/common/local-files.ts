@@ -280,3 +280,32 @@ export function downloadText(fileName: string, text: string, doc: Document = doc
         setTimeout(() => URL.revokeObjectURL(url), 30000);
     }
 }
+
+
+/** Metadata used to detect a workspace file changing while an overwrite is pending. */
+export interface FileVersionSnapshot {
+    readonly mtime?: number;
+    readonly size?: number;
+    readonly etag?: string;
+}
+
+/**
+ * Compares the provider's available version metadata. A missing file is a
+ * meaningful state; an existing file without comparable metadata is unknown
+ * and therefore never treated as unchanged.
+ */
+export function sameFileVersion(before: FileVersionSnapshot | undefined, after: FileVersionSnapshot | undefined): boolean {
+    if (!before || !after) {
+        return before === after;
+    }
+    if (!hasFileVersionMetadata(before) || !hasFileVersionMetadata(after)) {
+        return false;
+    }
+    return before.mtime === after.mtime && before.size === after.size && before.etag === after.etag;
+}
+
+/** Whether the provider supplied every field needed by Theia's dirty-write guard. */
+export function hasFileVersionMetadata(snapshot: FileVersionSnapshot | undefined): boolean {
+    return !!snapshot && typeof snapshot.mtime === 'number'
+        && typeof snapshot.size === 'number' && typeof snapshot.etag === 'string';
+}

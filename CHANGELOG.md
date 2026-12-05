@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Workspace upload now rechecks overwrite targets after confirmation.** If the original destination changes while the Save dialog is open, the user is asked to review the updated file and confirm again; alternate existing targets and files that appear during an initially conflict-free upload require an explicit replacement action and a second version check. The write passes the provider's mtime/etag metadata to Theia's dirty-write guard. This narrows the race but is not an atomic compare-and-swap on providers that do not offer conditional writes. Unit tests cover stable, changed, missing and unverifiable version metadata.
+
 - **Make the Run server test's working-directory assertion platform-neutral.** The main-process service resolves the supplied directory using the host OS path rules, so both the direct process-boundary test and the RPC authorization test now compare against `path.resolve()` instead of assuming POSIX separators. This keeps the Windows CI matrix meaningful.
 
 - **Restore the backup capture-generation field required by stale-capture protection.** The existing capture code uses per-document generation tokens to prevent older asynchronous snapshots from replacing newer ones; the missing class field caused the extension TypeScript build to fail. The declaration is restored so the test and build workflows can run.

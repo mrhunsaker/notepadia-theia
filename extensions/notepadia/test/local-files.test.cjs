@@ -10,7 +10,9 @@ const {
     DEFAULT_PICKER_START_DIRECTORY,
     resolveDialogFolder,
     isUriWithinWorkspace,
-    pickerStartIn
+    pickerStartIn,
+    sameFileVersion,
+    hasFileVersionMetadata
 } = require('../lib/common/local-files.js');
 
 describe('splitName', () => {
@@ -155,5 +157,34 @@ describe('pickerStartIn (I2)', () => {
         assert.equal(DEFAULT_PICKER_START_DIRECTORY, 'documents');
         // A stored `null` is not a handle either; it must not leak through.
         assert.deepEqual(pickerStartIn(null), { startIn: 'documents' });
+    });
+});
+
+
+describe('workspace upload overwrite version checks', () => {
+    it('accepts identical provider version metadata', () => {
+        const snapshot = { mtime: 100, size: 12, etag: 'v1' };
+        assert.equal(sameFileVersion(snapshot, { ...snapshot }), true);
+        assert.equal(hasFileVersionMetadata(snapshot), true);
+    });
+
+    it('detects a changed etag even when the file size is unchanged', () => {
+        assert.equal(
+            sameFileVersion(
+                { mtime: 100, size: 12, etag: 'v1' },
+                { mtime: 101, size: 12, etag: 'v2' }
+            ),
+            false
+        );
+    });
+
+    it('treats appearance, disappearance and unknown metadata as changed', () => {
+        assert.equal(sameFileVersion(undefined, undefined), true);
+        assert.equal(sameFileVersion(undefined, { mtime: 100, size: 12, etag: 'v1' }), false);
+        assert.equal(sameFileVersion({ mtime: 100, size: 12, etag: 'v1' }, undefined), false);
+        assert.equal(sameFileVersion({}, {}), false);
+        assert.equal(hasFileVersionMetadata({}), false);
+        assert.equal(hasFileVersionMetadata({ etag: 'v1' }), false);
+        assert.equal(hasFileVersionMetadata({ mtime: 100, size: 12 }), false);
     });
 });

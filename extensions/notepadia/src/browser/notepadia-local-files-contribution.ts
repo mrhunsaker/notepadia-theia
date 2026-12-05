@@ -34,10 +34,12 @@ import {
     classifyPickerError,
     downloadText,
     isUriWithinWorkspace,
+    hasFileVersionMetadata,
     pickerStartIn,
     readFileAsText,
     resolveDialogFolder,
     suggestedSaveName,
+    sameFileVersion,
     uniqueName
 } from '../common/local-files';
 
@@ -727,38 +729,148 @@ export class NotepadiaLocalFilesContribution implements CommandContribution, Men
             const destination = first.resource.resolve(file.name);
             try {
                 const conflict = await this.fileService.exists(destination);
-                let target = destination;
+                let target: URI | undefined = destination;
+                let approvedStat = conflict ? await this.resolveUploadTarget(destination) : undefined;
                 if (conflict) {
-                    // The conflict Save As names a file INSIDE the server
-                    // workspace, so it passes that folder explicitly and is
-                    // deliberately not pulled back to home: letting the home
-                    // default win here would let an upload escape the
-                    // workspace it is meant to land in.
-                    const confirmed = await this.fileDialogService.showSaveDialog({
-                        title: `Upload ${file.name} to the workspace`,
-                        inputValue: file.name
-                    }, await this.dialogFolder(first));
-                    if (!confirmed) {
-                        continue;
-                    }
-                    if (isUriWithinWorkspace(confirmed.toString(), first.resource.toString())) {
-                        // The dialog's choice is authoritative: write AND open
-                        // this URI so the bytes and the tab cannot disagree.
-                        target = confirmed;
-                    } else {
-                        this.messageService.warn(nls.localize(
-                            'notepadia/localFiles/conflictOutsideWorkspace',
-                            'The chosen file is outside the server workspace, so {0} was uploaded to its original destination instead.',
-                            file.name
-                        ));
+                    // Re-open the save dialog if the selected target changes
+                    // while the user is confirming an overwrite. The dialog's
+                    // choice remains constrained to the workspace.
+                    while (target) {
+                        const confirmed = await this.fileDialogService.showSaveDialog({
+                            title: `Upload ${file.name} to the workspace`,
+                            inputValue: file.name
+                        }, await this.dialogFolder(first));
+                        if (!confirmed) {
+                            target = undefined;
+                            break;
+                        }
+                        if (isUriWithinWorkspace(confirmed.toString(), first.resource.toString())) {
+                            target = confirmed;
+                        } else {
+                            await this.messageService.warn(nls.localize(
+                                'notepadia/localFiles/conflictOutsideWorkspace',
+                                'The chosen file is outside the server workspace, so {0} will be uploaded to its original destination instead.',
+                                file.name
+                            ));
+                            target = destination;
+                        }
+
+                        const selectedStat = await this.resolveUploadTarget(target);
+                        if (target.toString() === destination.toString()) {
+                            if (!sameFileVersion(approvedStat, selectedStat)) {
+                                if (selectedStat && !hasFileVersionMetadata(selectedStat)) {
+                                    await this.messageService.warn(
+                                        `Could not verify whether ${file.name} changed while you were confirming the overwrite. The upload was cancelled.`);
+                                    target = undefined;
+                                    break;
+                                }
+                                approvedStat = selectedStat;
+                                const action = await this.messageService.warn(
+                                    `${file.name} changed while you were confirming the overwrite. Review the updated file before replacing it.`,
+                                    'Review updated file',
+                                    'Cancel upload'
+                                );
+                                if (action === 'Review updated file') {
+                                    continue;
+                                }
+                                target = undefined;
+                                break;
+                            }
+                            approvedStat = selectedStat;
+                            break;
+                        }
+
+                        if (selectedStat) {
+                            if (!hasFileVersionMetadata(selectedStat)) {
+                                await this.messageService.warn(
+                                    `Could not verify whether the selected file for ${file.name} changed. The upload was cancelled.`);
+                                target = undefined;
+                                break;
+                            }
+                            const action = await this.messageService.warn(
+                                `The selected workspace file already exists. Replace it with ${file.name}?`,
+                                'Replace this file',
+                                'Choose another file',
+                                'Cancel upload'
+                            );
+                            if (action === 'Choose another file') {
+                                continue;
+                            }
+                            if (action !== 'Replace this file') {
+                                target = undefined;
+                                break;
+                            }
+                            const afterConfirmation = await this.resolveUploadTarget(target);
+                            if (!sameFileVersion(selectedStat, afterConfirmation)) {
+                                if (afterConfirmation && !hasFileVersionMetadata(afterConfirmation)) {
+                                    await this.messageService.warn(
+                                        'The selected file changed and its current version cannot be verified. The upload was cancelled.');
+                                    target = undefined;
+                                    break;
+                                }
+                                approvedStat = afterConfirmation;
+                                const review = await this.messageService.warn(
+                                    'The selected file changed during confirmation. Review its updated state before replacing it.',
+                                    'Review updated file',
+                                    'Cancel upload'
+                                );
+                                if (review === 'Review updated file') {
+                                    continue;
+                                }
+                                target = undefined;
+                                break;
+                            }
+                            approvedStat = afterConfirmation;
+                            break;
+                        }
+
+                        approvedStat = undefined;
+                        break;
                     }
                 }
-                // In the conflict case the original file is already there, so
-                // write over it (over a confirmed replacement, if one was
-                // picked); otherwise create it as before.
-                if (conflict) {
-                    await this.fileService.writeFile(target, BinaryBuffer.fromString(file.text));
+                if (!target) {
+                    continue;
+                }
+                if (!approvedStat) {
+                    // A file can appear after the initial exists() check even
+                    // when no conflict was present at the start of the upload.
+                    // Do not let createFile's own preflight be the only signal:
+                    // ask before replacing it and compare its version again.
+                    const appearedStat = await this.resolveUploadTarget(target);
+                    if (appearedStat) {
+                        if (!hasFileVersionMetadata(appearedStat)) {
+                            await this.messageService.warn(
+                                `A file appeared at the upload destination, but its version cannot be verified. The upload was cancelled.`);
+                            continue;
+                        }
+                        const action = await this.messageService.warn(
+                            `A file appeared at the upload destination while ${file.name} was being uploaded. Replace it?`,
+                            'Review and replace',
+                            'Cancel upload'
+                        );
+                        if (action !== 'Review and replace') {
+                            continue;
+                        }
+                        const afterConfirmation = await this.resolveUploadTarget(target);
+                        if (!sameFileVersion(appearedStat, afterConfirmation)) {
+                            await this.messageService.warn(
+                                'The upload destination changed during confirmation. No file was replaced; retry the upload to review its current state.');
+                            continue;
+                        }
+                        approvedStat = afterConfirmation;
+                    }
+                }
+                if (approvedStat) {
+                    // Theia's FileService uses mtime + etag as a dirty-write
+                    // guard. This narrows the final race; it is not an atomic
+                    // compare-and-swap for every filesystem provider.
+                    await this.fileService.writeFile(target, BinaryBuffer.fromString(file.text), {
+                        mtime: approvedStat.mtime,
+                        etag: approvedStat.etag
+                    });
                 } else {
+                    // createFile refuses a destination that already exists at
+                    // its own preflight check rather than intentionally replacing it.
                     await this.fileService.createFile(target, BinaryBuffer.fromString(file.text));
                 }
                 await open(this.openerService, target);
@@ -779,6 +891,13 @@ export class NotepadiaLocalFilesContribution implements CommandContribution, Men
     }
 
     // ----------------------------------------------------------------- shared
+
+    protected async resolveUploadTarget(uri: URI): Promise<import('@theia/filesystem/lib/common/files').FileStat | undefined> {
+        if (!await this.fileService.exists(uri)) {
+            return undefined;
+        }
+        return this.fileService.resolve(uri, { resolveMetadata: true });
+    }
 
     protected currentTarget(): LocalTarget | undefined {
         const editor = this.editorManager.currentEditor;
