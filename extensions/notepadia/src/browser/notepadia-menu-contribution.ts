@@ -152,7 +152,7 @@ export class NotepadiaMenuContribution implements MenuContribution {
         // Find in Files dialog is shared, so this entry opens it on the Find in
         // Files tab and the picked folder is seeded into the Directory field
         // (E3 follow-up), a real hand-off rather than a cosmetic default.
-        menus.registerMenuAction(NavigatorContextMenu.SEARCH, {
+        menus.registerMenuAction(NAVIGATOR_CONTEXT_MENU, {
             commandId: NotepadiaFindCommands.OPEN_FOLDER_FILES.id,
             label: 'Find in Files...',
             order: 'a'

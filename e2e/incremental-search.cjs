@@ -189,7 +189,7 @@ async function clickBarCheckbox(page, label) {
     await page.waitForFunction(() => window.__focusRetryScheduled >= 2, { timeout: 5000 });
     await page.evaluate(() => {
         const input = document.querySelector('#notepadia-incremental-term');
-        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
     });
     const retryCountAtClose = await page.evaluate(() => window.__focusRetryScheduled);
     await sleep(250);
