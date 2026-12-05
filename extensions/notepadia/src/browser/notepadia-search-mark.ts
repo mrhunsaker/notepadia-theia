@@ -1,4 +1,6 @@
 import { inject, injectable } from '@theia/core/shared/inversify';
+import { ApplicationShell } from '@theia/core/lib/browser';
+import { DisposableCollection } from '@theia/core/lib/common/disposable';
 import * as monaco from '@theia/monaco-editor-core';
 import { FrontendApplication, FrontendApplicationContribution } from '@theia/core/lib/browser';
 import {
@@ -7,6 +9,7 @@ import {
     CommandRegistry
 } from '@theia/core/lib/common/command';
 import { EditorManager } from '@theia/editor/lib/browser/editor-manager';
+import { EditorWidget } from '@theia/editor/lib/browser/editor-widget';
 import { MonacoEditor } from '@theia/monaco/lib/browser/monaco-editor';
 import { resolveSearch, type NotepadiaSearchMode as SearchMode } from '../common/find-options';
 import { NotepadiaFindState } from './notepadia-find-state';
@@ -73,21 +76,48 @@ export class NotepadiaSearchMarkContribution implements CommandContribution, Fro
         collection: monaco.editor.IEditorDecorationsCollection;
     }>();
     protected generation = 0;
+    protected readonly toDispose = new DisposableCollection();
 
     /** The persisted mode is restored once at startup, then mirrored on change. */
     protected modeRestored = false;
 
     constructor(
         @inject(EditorManager) protected readonly editorManager: EditorManager,
-        @inject(NotepadiaFindState) protected readonly findState: NotepadiaFindState
+        @inject(NotepadiaFindState) protected readonly findState: NotepadiaFindState,
+        @inject(ApplicationShell) protected readonly shell: ApplicationShell
     ) { }
 
     onStart(_app: FrontendApplication): void {
         // The .notepadia-mark-N rules were moved out of a document.head
         // <style> injection into style/notepadia-marks.css (imported by the
         // frontend module through style/index.css).
-        this.editorManager.onCurrentEditorChanged(() => this.applyToCurrent());
-        this.editorManager.onCreated(() => this.applyToCurrent());
+        this.toDispose.push(this.editorManager.onCurrentEditorChanged(() => this.applyToCurrent()));
+        this.toDispose.push(this.editorManager.onCreated(() => this.applyToCurrent()));
+        this.toDispose.push(this.shell.onDidRemoveWidget(widget => {
+            const editor = MonacoEditor.get(widget as EditorWidget);
+            const control = editor?.getControl();
+            const model = control?.getModel();
+            if (!control || !model) {
+                return;
+            }
+            const uri = model.uri.toString();
+            const entry = this.collections.get(uri);
+            if (entry?.control === control) {
+                // Logical mark ranges remain keyed by URI and can be reapplied
+                // if the document is reopened, but the closed editor control
+                // and its decoration collection must not be retained.
+                entry.collection.clear();
+                this.collections.delete(uri);
+            }
+        }));
+    }
+
+    onStop(): void {
+        this.toDispose.dispose();
+        for (const entry of this.collections.values()) {
+            entry.collection.clear();
+        }
+        this.collections.clear();
     }
 
     registerCommands(commands: CommandRegistry): void {
