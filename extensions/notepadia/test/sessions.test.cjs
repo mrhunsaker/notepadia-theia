@@ -5,7 +5,8 @@ const {
     serializeSession,
     parseSessionJson,
     dedupeUriList,
-    isUri
+    isUri,
+    sessionOpenOrder
 } = require('../lib/common/sessions.js');
 
 describe('serializeSession / parseSessionJson', () => {
@@ -46,6 +47,21 @@ describe('serializeSession / parseSessionJson', () => {
     it('keeps an activeFile that is absent from the list so the caller can open it', () => {
         const data = parseSessionJson('{"version":1,"files":["file:///w/a.txt"],"activeFile":"file:///w/b.txt"}');
         assert.deepEqual(data, { files: ['file:///w/a.txt'], activeFile: 'file:///w/b.txt' });
+    });
+});
+
+describe('sessionOpenOrder', () => {
+    it('opens the active document once, last', () => {
+        assert.deepEqual(sessionOpenOrder({
+            files: ['file:///w/a.txt', 'file:///w/b.txt', 'file:///w/c.txt'],
+            activeFile: 'file:///w/b.txt'
+        }), ['file:///w/a.txt', 'file:///w/c.txt', 'file:///w/b.txt']);
+    });
+    it('does not append an active URI that is not in the saved file list', () => {
+        assert.deepEqual(sessionOpenOrder({
+            files: ['file:///w/a.txt'],
+            activeFile: 'file:///w/b.txt'
+        }), ['file:///w/a.txt']);
     });
 });
 

@@ -12,6 +12,7 @@ import { EditorManager } from '@theia/editor/lib/browser/editor-manager';
 import {
     parseSessionJson,
     serializeSession,
+    sessionOpenOrder,
     SESSION_EXTENSION
 } from '../common/sessions';
 
@@ -174,21 +175,18 @@ export class NotepadiaSessionContribution implements CommandContribution, MenuCo
             void this.messageService.warn(`${name} is not a valid session file.`);
             return;
         }
-        for (const uri of data.files) {
+        for (const uri of sessionOpenOrder(data)) {
             try {
                 await this.openDocument(uri);
             } catch {
                 void this.messageService.warn(`Could not open ${uri} from the session.`);
             }
         }
-        if (data.activeFile && data.files.includes(data.activeFile)) {
-            await this.openDocument(data.activeFile);
-        }
     }
 
     protected async openDocument(uri: string): Promise<void> {
         const widget = await this.editorManager.open(new URI(uri), { mode: 'activate' });
-        this.shell.activateWidget(widget.id);
+        await this.shell.activateWidget(widget.id);
     }
 
     protected rootUri(): URI | undefined {

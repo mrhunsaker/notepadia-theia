@@ -76,3 +76,13 @@ export function dedupeUriList(uris: string[]): string[] {
 export function isUri(value: string): boolean {
     return /^file:\/\//.test(value);
 }
+/**
+ * Order the files for a session restore so the requested active document is
+ * opened last (and therefore activated) without opening it twice.
+ */
+export function sessionOpenOrder(data: SessionData): string[] {
+    const active = data.activeFile && data.files.includes(data.activeFile) ? data.activeFile : undefined;
+    return active
+        ? [...data.files.filter(uri => uri !== active), active]
+        : [...data.files];
+}
