@@ -1081,8 +1081,32 @@ export class NotepadiaFindDialog extends ReactWidget {
     }
 
     protected setOptions(patch: Partial<FindOptions>): void {
+        // The find-state subscription above owns rendering for every change.
+        // Preserve a text field's post-edit selection across ReactWidget's
+        // controlled-input render, which otherwise places the caret at the end.
+        const active = document.activeElement;
+        const input = active instanceof HTMLInputElement
+            && ['text', 'search', 'url', 'tel', 'password'].includes(active.type)
+            ? active
+            : undefined;
+        const selectionStart = input?.selectionStart;
+        const selectionEnd = input?.selectionEnd;
+        const selectionDirection = input?.selectionDirection;
+        const inputId = input?.id;
         this.findState.set(patch);
-        this.update();
+        if (input && inputId && selectionStart !== null && selectionStart !== undefined
+            && selectionEnd !== null && selectionEnd !== undefined) {
+            requestAnimationFrame(() => {
+                const current = document.getElementById(inputId) as HTMLInputElement | null;
+                if (!current || (document.activeElement !== current && document.activeElement !== document.body)) {
+                    return;
+                }
+                if (document.activeElement !== current) {
+                    current.focus({ preventScroll: true });
+                }
+                current.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? 'none');
+            });
+        }
     }
 
     protected setMode(mode: NotepadiaSearchMode): void {
