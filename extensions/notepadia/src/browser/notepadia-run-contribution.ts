@@ -29,6 +29,11 @@ export namespace NotepadiaRunCommands {
         category: 'Run',
         label: 'Modify Shortcut/Delete Command...'
     };
+    export const CLEAR_APPROVALS: Command = {
+        id: 'notepadia.run.clearApprovals',
+        category: 'Run',
+        label: 'Clear Approved Run Commands...'
+    };
 }
 
 /**
@@ -362,6 +367,10 @@ export class NotepadiaRunContribution implements CommandContribution, MenuContri
             isEnabled: () => this.saved.length > 0,
             execute: () => this.openManageDialog()
         });
+        commands.registerCommand(NotepadiaRunCommands.CLEAR_APPROVALS, {
+            isEnabled: () => this.runService !== undefined,
+            execute: () => void this.clearRunApprovals()
+        });
     }
 
     registerMenus(menus: MenuModelRegistry): void {
@@ -373,6 +382,11 @@ export class NotepadiaRunContribution implements CommandContribution, MenuContri
             commandId: NotepadiaRunCommands.RUN.id,
             label: 'Run...',
             order: 'a'
+        });
+        menus.registerMenuAction(NotepadiaRunContribution.MENU, {
+            commandId: NotepadiaRunCommands.CLEAR_APPROVALS.id,
+            label: 'Clear Approved Run Commands...',
+            order: 'y'
         });
         menus.registerMenuAction(NotepadiaRunContribution.MENU, {
             commandId: NotepadiaRunCommands.MANAGE.id,
@@ -442,6 +456,27 @@ export class NotepadiaRunContribution implements CommandContribution, MenuContri
         const opened = window.open(url, '_blank', 'noopener,noreferrer');
         if (!opened) {
             this.messageService.warn('The browser blocked the new tab. Allow pop-ups for this page and try again.');
+        }
+    }
+
+    protected async clearRunApprovals(): Promise<void> {
+        if (!this.runService) {
+            return;
+        }
+        const action = await this.messageService.warn(
+            'Clear all saved Run command approvals on this computer?',
+            'Clear approvals',
+            'Cancel'
+        );
+        if (action !== 'Clear approvals') {
+            return;
+        }
+        try {
+            await this.runService.clearApprovals();
+            this.messageService.info('All saved Run command approvals were cleared.');
+        } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error);
+            this.messageService.error(`Could not clear Run command approvals: ${reason}`);
         }
     }
 

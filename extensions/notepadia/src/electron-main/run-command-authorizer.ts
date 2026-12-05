@@ -15,6 +15,7 @@ export interface RunCommandApprovalPrompt {
 export interface RunCommandApprovalStore {
     has(key: string): Promise<boolean>;
     add(key: string): Promise<void>;
+    clear(): Promise<void>;
 }
 
 /**
@@ -33,6 +34,14 @@ export class FileRunCommandApprovalStore implements RunCommandApprovalStore {
 
     add(key: string): Promise<void> {
         const write = this.writeQueue.then(() => this.addNow(key));
+        this.writeQueue = write.catch(() => undefined);
+        return write;
+    }
+
+    clear(): Promise<void> {
+        const write = this.writeQueue.then(async () => {
+            await fs.rm(this.filePath, { force: true });
+        });
         this.writeQueue = write.catch(() => undefined);
         return write;
     }
@@ -69,6 +78,8 @@ export class FileRunCommandApprovalStore implements RunCommandApprovalStore {
 
 export class RunCommandAuthorizer implements NotepadiaRunAuthorizer {
     protected readonly pending = new Map<string, Promise<boolean>>();
+    protected generation = 0;
+    protected clearing?: Promise<void>;
 
     constructor(
         protected readonly store: RunCommandApprovalStore,
@@ -88,7 +99,7 @@ export class RunCommandAuthorizer implements NotepadiaRunAuthorizer {
         if (pending) {
             return pending;
         }
-        const approval = this.requestApproval(key, command, normalizedCwd);
+        const approval = this.requestApproval(key, command, normalizedCwd, generation);
         this.pending.set(key, approval);
         try {
             return await approval;
@@ -97,13 +108,26 @@ export class RunCommandAuthorizer implements NotepadiaRunAuthorizer {
         }
     }
 
-    protected async requestApproval(key: string, command: string, cwd: string): Promise<boolean> {
-        if (!await this.prompt.confirm(command, cwd)) {
+    async clearApprovals(): Promise<void> {
+        this.generation++;
+        const clearing = this.store.clear();
+        this.clearing = clearing;
+        try {
+            await clearing;
+        } finally {
+            if (this.clearing === clearing) {
+                this.clearing = undefined;
+            }
+        }
+    }
+
+    protected async requestApproval(key: string, command: string, cwd: string, generation: number): Promise<boolean> {
+        if (!await this.prompt.confirm(command, cwd) || generation !== this.generation) {
             return false;
         }
         // Fail closed: an approval that cannot be persisted must not authorize
         // a launch that would silently lose its revocation boundary at restart.
         await this.store.add(key);
-        return true;
+        return generation === this.generation;
     }
 }

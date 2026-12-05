@@ -12,7 +12,8 @@ describe('RunCommandAuthorizer', () => {
         const approvals = new Set();
         const store = {
             has: async key => approvals.has(key),
-            add: async key => { approvals.add(key); }
+            add: async key => { approvals.add(key); },
+            clear: async () => { approvals.clear(); }
         };
         let prompts = 0;
         const authorizer = new RunCommandAuthorizer(store, {
@@ -33,7 +34,8 @@ describe('RunCommandAuthorizer', () => {
         const approvals = new Set();
         const store = {
             has: async key => approvals.has(key),
-            add: async key => { approvals.add(key); }
+            add: async key => { approvals.add(key); },
+            clear: async () => { approvals.clear(); }
         };
         let prompts = 0;
         const authorizer = new RunCommandAuthorizer(store, {
@@ -50,7 +52,8 @@ describe('RunCommandAuthorizer', () => {
         let writes = 0;
         const authorizer = new RunCommandAuthorizer({
             has: async () => false,
-            add: async () => { writes++; }
+            add: async () => { writes++; },
+            clear: async () => { writes = 0; }
         }, { confirm: async () => false });
 
         assert.equal(await authorizer.authorize('dangerous-command'), false);
@@ -60,10 +63,28 @@ describe('RunCommandAuthorizer', () => {
     it('fails closed when approval cannot be persisted', async () => {
         const authorizer = new RunCommandAuthorizer({
             has: async () => false,
-            add: async () => { throw new Error('disk unavailable'); }
+            add: async () => { throw new Error('disk unavailable'); },
+            clear: async () => undefined
         }, { confirm: async () => true });
 
         await assert.rejects(authorizer.authorize('npm test'), /disk unavailable/);
+    });
+
+    it('clears saved approvals and invalidates a prompt that was still open', async () => {
+        const approvals = new Set(['existing']);
+        let resolvePrompt;
+        const authorizer = new RunCommandAuthorizer({
+            has: async key => approvals.has(key),
+            add: async key => { approvals.add(key); },
+            clear: async () => { approvals.clear(); }
+        }, {
+            confirm: () => new Promise(resolve => { resolvePrompt = resolve; })
+        });
+        const pending = authorizer.authorize('pending-command', '/workspace');
+        await authorizer.clearApprovals();
+        resolvePrompt(true);
+        assert.equal(await pending, false);
+        assert.equal(approvals.size, 0);
     });
 
     it('persists approvals atomically in the supplied user-data directory', async () => {
@@ -76,6 +97,8 @@ describe('RunCommandAuthorizer', () => {
             const saved = JSON.parse(await readFile(file, 'utf8'));
             assert.deepEqual(saved, ['approval-digest']);
             assert.equal(await new FileRunCommandApprovalStore(file).has('approval-digest'), true);
+            await first.clear();
+            assert.equal(await first.has('approval-digest'), false);
         } finally {
             await rm(directory, { recursive: true, force: true });
         }

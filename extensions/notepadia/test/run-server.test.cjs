@@ -6,7 +6,7 @@ const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 const childProcess = require('node:child_process');
 const { NotepadiaRunServer } = require('../lib/electron-main/notepadia-run-server.js');
-const allowAll = { authorize: async () => true };
+const allowAll = { authorize: async () => true, clearApprovals: async () => undefined };
 
 class FakeChild extends EventEmitter {
     constructor() {
@@ -43,7 +43,7 @@ describe('NotepadiaRunServer', () => {
         });
     });
 
-    it('omits cwd when no working directory is provided', async t => {
+    it('uses the main-process working directory when no cwd is provided', async t => {
         const child = new FakeChild();
         let receivedOptions;
         t.mock.method(childProcess, 'spawn', (_command, options) => {
@@ -55,7 +55,7 @@ describe('NotepadiaRunServer', () => {
         child.emit('close', 0);
 
         assert.deepEqual(await resultPromise, { launched: true });
-        assert.equal(receivedOptions.cwd, undefined);
+        assert.equal(receivedOptions.cwd, process.cwd());
     });
 
     it('reports asynchronous process launch errors as not launched', async t => {

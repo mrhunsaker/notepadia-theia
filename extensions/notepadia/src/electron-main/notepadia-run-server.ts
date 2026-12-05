@@ -1,5 +1,6 @@
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { spawn } from 'child_process';
+import * as path from 'path';
 import { NotepadiaRunResult, NotepadiaRunService } from '../common/notepadia-run-protocol';
 import { NotepadiaRunAuthorizer } from './run-command-authorizer';
 
@@ -17,9 +18,10 @@ export class NotepadiaRunServer implements NotepadiaRunService {
     ) { }
 
     async run(command: string, cwd?: string): Promise<NotepadiaRunResult> {
+        const workingDirectory = cwd ? path.resolve(cwd) : process.cwd();
         let approved: boolean;
         try {
-            approved = await this.authorizer.authorize(command, cwd);
+            approved = await this.authorizer.authorize(command, workingDirectory);
         } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
             return { launched: false, message: `Could not verify Run approval: ${reason}` };
@@ -43,7 +45,7 @@ export class NotepadiaRunServer implements NotepadiaRunService {
                 () => finish({ launched: true, message: output.trim() || 'The command is still running.' }),
                 TIMEOUT_MS);
             try {
-                const child = spawn(command, { shell: true, cwd: cwd || undefined, windowsHide: true });
+                const child = spawn(command, { shell: true, cwd: workingDirectory, windowsHide: true });
                 const collect = (chunk: unknown): void => {
                     if (output.length < MAX_OUTPUT) {
                         output = (output + String(chunk)).slice(0, MAX_OUTPUT);
@@ -64,5 +66,9 @@ export class NotepadiaRunServer implements NotepadiaRunService {
                 finish({ launched: false, message: error instanceof Error ? error.message : String(error) });
             }
         });
+    }
+
+    async clearApprovals(): Promise<void> {
+        await this.authorizer.clearApprovals();
     }
 }
