@@ -81,13 +81,11 @@ export class NotepadiaBackupContribution implements FrontendApplicationContribut
     ) { }
 
     onStart(): void {
-        // Watching starts immediately, so an edit made during startup is still
-        // captured. Restoring waits for the layout, because a tab opened before
-        // the tab bar is initialized is one the layout then overwrites: a
-        // second launch would restore the buffer and then lose the tab again.
-        if (this.isEnabled()) {
-            this.watchEditors();
-        }
+        // Install lightweight listeners regardless of the current setting.
+        // Capture checks isEnabled(), so backups can be enabled later without
+        // restarting. Restoration still waits for the layout, which can
+        // overwrite tabs opened too early.
+        this.watchEditors();
     }
 
     onDidInitializeLayout(): void {
@@ -372,25 +370,26 @@ export class NotepadiaBackupContribution implements FrontendApplicationContribut
         }
         this.toDispose.push(this.shell.onDidAddWidget(widget => this.watchWidget(widget)));
         this.toDispose.push(this.shell.onDidRemoveWidget(widget => {
-            // A tab closed while still dirty will never fire another content
-            // change, so its last snapshot is taken here. Closing *with* a save
-            // flips `dirty` first, so the save still wins the race and clears
-            // the backup instead of writing it. Closing with Don't Save
-            // reverts the buffer first, so a clean removal must discard any
-            // snapshot that was written before the user rejected the changes.
             const key = this.keyFor(widget as EditorWidget);
             if (!key) {
                 return;
-            }
-            if (Saveable.isDirty(widget)) {
-                void this.capture(widget as EditorWidget);
-            } else {
-                void this.remove(key);
             }
             const handle = this.pendingWrites.get(key);
             if (handle) {
                 clearTimeout(handle);
                 this.pendingWrites.delete(key);
+            }
+            if (!this.isEnabled()) {
+                return;
+            }
+            // A tab closed while still dirty will never fire another content
+            // change, so its last snapshot is taken here. Closing *with* a save
+            // flips dirty first, so the save clears the backup. Closing with
+            // Don't Save reverts first, so a clean removal discards the old copy.
+            if (Saveable.isDirty(widget)) {
+                void this.capture(widget as EditorWidget);
+            } else {
+                void this.remove(key);
             }
         }));
     }
@@ -408,6 +407,9 @@ export class NotepadiaBackupContribution implements FrontendApplicationContribut
     }
 
     protected arm(widget: EditorWidget): void {
+        if (!this.isEnabled()) {
+            return;
+        }
         const key = this.keyFor(widget);
         if (!key) {
             return;
