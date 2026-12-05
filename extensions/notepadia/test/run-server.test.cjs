@@ -1,0 +1,106 @@
+'use strict';
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { PassThrough } = require('node:stream');
+const childProcess = require('node:child_process');
+const { NotepadiaRunServer } = require('../lib/electron-main/notepadia-run-server.js');
+
+class FakeChild extends EventEmitter {
+    constructor() {
+        super();
+        this.stdout = new PassThrough();
+        this.stderr = new PassThrough();
+    }
+}
+
+describe('NotepadiaRunServer', () => {
+    it('launches through the main-process spawn boundary and returns output and exit code', async t => {
+        const child = new FakeChild();
+        let received;
+        t.mock.method(childProcess, 'spawn', (command, options) => {
+            received = { command, options };
+            return child;
+        });
+
+        const resultPromise = new NotepadiaRunServer().run('npm test', '/workspace');
+        child.stdout.write('standard output');
+        child.stderr.write(' diagnostic');
+        child.emit('close', 7);
+
+        assert.deepEqual(await resultPromise, {
+            launched: true,
+            code: 7,
+            message: 'standard output diagnostic'
+        });
+        assert.equal(received.command, 'npm test');
+        assert.deepEqual(received.options, {
+            shell: true,
+            cwd: '/workspace',
+            windowsHide: true
+        });
+    });
+
+    it('omits cwd when no working directory is provided', async t => {
+        const child = new FakeChild();
+        let receivedOptions;
+        t.mock.method(childProcess, 'spawn', (_command, options) => {
+            receivedOptions = options;
+            return child;
+        });
+
+        const resultPromise = new NotepadiaRunServer().run('node --version');
+        child.emit('close', 0);
+
+        assert.deepEqual(await resultPromise, { launched: true });
+        assert.equal(receivedOptions.cwd, undefined);
+    });
+
+    it('reports asynchronous process launch errors as not launched', async t => {
+        const child = new FakeChild();
+        t.mock.method(childProcess, 'spawn', () => child);
+
+        const resultPromise = new NotepadiaRunServer().run('missing-command');
+        child.emit('error', new Error('ENOENT'));
+
+        assert.deepEqual(await resultPromise, { launched: false, message: 'ENOENT' });
+    });
+
+    it('converts synchronous spawn exceptions into a failed launch result', async t => {
+        t.mock.method(childProcess, 'spawn', () => {
+            throw new Error('spawn rejected');
+        });
+
+        assert.deepEqual(await new NotepadiaRunServer().run('invalid'), {
+            launched: false,
+            message: 'spawn rejected'
+        });
+    });
+
+    it('caps combined stdout and stderr at 64 KiB', async t => {
+        const child = new FakeChild();
+        t.mock.method(childProcess, 'spawn', () => child);
+
+        const resultPromise = new NotepadiaRunServer().run('noisy-command');
+        child.stdout.write('a'.repeat(48 * 1024));
+        child.stderr.write('b'.repeat(48 * 1024));
+        child.emit('close', 0);
+
+        const result = await resultPromise;
+        assert.equal(result.launched, true);
+        assert.equal(result.message.length, 64 * 1024);
+        assert.equal(result.message, 'a'.repeat(48 * 1024) + 'b'.repeat(16 * 1024));
+    });
+
+    it('settles only once when an error is followed by close', async t => {
+        const child = new FakeChild();
+        t.mock.method(childProcess, 'spawn', () => child);
+
+        const resultPromise = new NotepadiaRunServer().run('racing-command');
+        child.emit('error', new Error('launch failed'));
+        child.emit('close', 0);
+
+        assert.deepEqual(await resultPromise, { launched: false, message: 'launch failed' });
+    });
+});

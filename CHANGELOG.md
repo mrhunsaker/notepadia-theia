@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Electron Run process-launch behavior now has automated main-process boundary tests.** The tests cover spawn arguments, working-directory handling, output collection and limits, exit codes, synchronous and asynchronous launch failures, and competing terminal events.
+
 - **Local-files lifecycle hooks are now registered with the frontend application.** The contribution's start/stop cleanup handlers run reliably, so editor-tab handle cleanup and listener disposal are not skipped.
 
 - **Document List listener wiring is now idempotent across widget reattachment.** The widget installs its shared-document and active-document subscriptions once per instance, preventing duplicate updates if the same widget is detached and attached again.
