@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **File Rename now keeps the editor that initiated the command.** If another tab becomes active while the Rename dialog is open, the move still carries the initiating tab's latest buffer rather than copying text from the newly active tab. The File menu E2E suite covers this interleaving.
+
 - **A full bug-scan remediation pass covers 31 audited issues across the
   editor.** It spans find/replace correctness (named captures, multiline
   regexes, selection scope, file replacement and status feedback), save and

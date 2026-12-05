@@ -234,6 +234,10 @@ export class NotepadiaFileOperationsContribution implements CommandContribution,
             return;
         }
         const source = resourceUri(editor)!;
+        // Keep the source editor's model across the asynchronous dialog. The
+        // active editor may change while the dialog is open; resolving the
+        // current model afterwards could apply another tab's text to this file.
+        const model = MonacoEditor.get(editor)?.getControl()?.getModel();
         // The URI path, not the filesystem path: it is already '/'-separated and
         // carries no drive letter, so the resolved path is the new URI path.
         const current = source.path.toString();
@@ -277,7 +281,7 @@ export class NotepadiaFileOperationsContribution implements CommandContribution,
         }
         // Hold on to the text: if the tab has to be re-pointed rather than
         // following the move, an unsaved buffer must not be dropped on the way.
-        const text = this.currentModel()?.getValue();
+        const text = model?.getValue();
         try {
             await this.fileService.move(source, target, { overwrite: true });
         } catch (error) {
