@@ -244,6 +244,30 @@ async function installRecordingHandle(page) {
     }, LOCAL_TEXT);
 }
 
+/** Installs a handle whose write remains pending until the test releases it. */
+async function installDeferredRecordingHandle(page) {
+    return page.evaluate(initialText => {
+        window.__handleWrites = [];
+        window.__pendingHandleWriteText = undefined;
+        window.__releaseHandleWrite = undefined;
+        const handle = {
+            name: 'handle-notes-race.txt',
+            getFile: async () => new File([initialText], 'handle-notes-race.txt', { type: 'text/plain' }),
+            createWritable: async () => ({
+                write: async text => {
+                    window.__pendingHandleWriteText = text;
+                    await new Promise(resolve => { window.__releaseHandleWrite = resolve; });
+                    window.__handleWrites.push(text);
+                },
+                close: async () => { }
+            })
+        };
+        window.showOpenFilePicker = async () => [handle];
+        window.showSaveFilePicker = async () => handle;
+        return true;
+    }, LOCAL_TEXT);
+}
+
 /** Removes the remembered directory, giving a page a clean-profile start. */
 async function clearRememberedPickerDirectory(page) {
     await page.evaluate(() => new Promise((resolve, reject) => {
@@ -493,6 +517,51 @@ async function seedRememberedPickerDirectory(page, value) {
         (await dialogPrimaryLabel(handlePage)) === null, String(await dialogPrimaryLabel(handlePage)));
     assert('no page errors on the handle-backed page', handleErrors.length === 0, JSON.stringify(handleErrors));
     await handlePage.close();
+
+    // --- BUG-LOCAL-003: edits made during a handle write remain dirty -------
+    const racePage = await browser.newPage();
+    await racePage.setViewport({ width: 1440, height: 1000 });
+    const raceErrors = [];
+    racePage.on('pageerror', e => raceErrors.push(e.message));
+    await goto(racePage);
+    assert('a deferred File System Access handle can be installed',
+        await installDeferredRecordingHandle(racePage));
+    await clickMenuItem(racePage, 'File', 'Open from Computer');
+    await waitFor(racePage, '.monaco-editor');
+    await sleep(1500);
+    await clickEditorLine(racePage, 0);
+    await racePage.keyboard.type('BEFORE ');
+    await sleep(400);
+    await racePage.keyboard.down('Control');
+    await racePage.keyboard.press('KeyS');
+    await racePage.keyboard.up('Control');
+    const writeDeadline = Date.now() + 10000;
+    let pendingWrite;
+    while (Date.now() < writeDeadline) {
+        pendingWrite = await racePage.evaluate(() => window.__pendingHandleWriteText);
+        if (pendingWrite !== undefined) {
+            break;
+        }
+        await sleep(100);
+    }
+    assert('the handle save reaches its deferred write with a content snapshot',
+        typeof pendingWrite === 'string' && pendingWrite.includes('BEFORE '), JSON.stringify(pendingWrite));
+    await clickEditorLine(racePage, 0);
+    await racePage.keyboard.type('LATER ');
+    await sleep(400);
+    await racePage.evaluate(() => window.__releaseHandleWrite?.());
+    await sleep(1800);
+    const racedWrites = await racePage.evaluate(() => window.__handleWrites || []);
+    assert('the completed disk write contains the earlier save snapshot',
+        racedWrites.length === 1 && racedWrites[0] === pendingWrite, JSON.stringify(racedWrites));
+    assert('edits made while the write was pending remain in the editor',
+        (await editorLines(racePage)).join('\\n').includes('LATER'),
+        JSON.stringify(await editorLines(racePage)));
+    assert('the tab remains dirty when its buffer is newer than the written snapshot',
+        await tabHasClass(racePage, 'handle-notes-race.txt', 'notepadia-tab-dirty'));
+    assert('no page errors during the concurrent edit/save',
+        raceErrors.length === 0, JSON.stringify(raceErrors));
+    await racePage.close();
 
     // --- WS-I / I2: browser pickers resume and fall back honestly ---------
     // Run on fresh pages: the picker store keeps its IndexedDB connection for
