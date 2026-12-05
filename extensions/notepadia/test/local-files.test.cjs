@@ -115,6 +115,11 @@ describe('isUriWithinWorkspace (BUG-005)', () => {
     it('accepts the workspace root itself', () => {
         assert.equal(isUriWithinWorkspace('file:///srv/ws', 'file:///srv/ws'), true);
     });
+
+    it('accepts descendants when the workspace is the filesystem root', () => {
+        assert.equal(isUriWithinWorkspace('file:///notes.txt', 'file:///'), true);
+        assert.equal(isUriWithinWorkspace('file:///nested/notes.txt', 'file:///'), true);
+    });
     it('accepts a file beneath the workspace, normalising a trailing slash', () => {
         assert.equal(isUriWithinWorkspace('file:///srv/ws/notes.txt', 'file:///srv/ws/'), true);
     });

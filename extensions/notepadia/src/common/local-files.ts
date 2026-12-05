@@ -185,7 +185,13 @@ export function isUriWithinWorkspace(candidateUri: string, workspaceRootUri: str
     }
     const rootPath = normalizedUriPath(root.path);
     const candidatePath = normalizedUriPath(candidate.path);
-    return Boolean(rootPath) && (candidatePath === rootPath || candidatePath.startsWith(`${rootPath}/`));
+    if (!rootPath) {
+        return false;
+    }
+    // The filesystem root already ends in '/', so appending another slash
+    // would look for '//' and reject every ordinary descendant path.
+    const descendantPrefix = rootPath.endsWith('/') ? rootPath : `${rootPath}/`;
+    return candidatePath === rootPath || candidatePath.startsWith(descendantPrefix);
 }
 
 /**
