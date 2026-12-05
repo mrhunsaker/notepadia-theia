@@ -2,6 +2,7 @@
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 const childProcess = require('node:child_process');
@@ -40,7 +41,7 @@ describe('NotepadiaRunServer', () => {
         assert.equal(received.command, 'npm test');
         assert.deepEqual(received.options, {
             shell: true,
-            cwd: '/workspace',
+            cwd: path.resolve('/workspace'),
             windowsHide: true
         });
     });
