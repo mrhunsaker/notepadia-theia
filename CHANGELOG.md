@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Transient workspace filesystem errors no longer erase recent roots.** Only `ENOENT` and `ENOTDIR` prune a saved root; access and I/O failures preserve it in the MRU while skipping it for the current startup selection. Unit tests cover definitive versus ambiguous stat errors.
 - **Session restore opens the selected active document only once.** The active file is ordered last so it receives focus without a second open attempt; failures opening any session file, including the active one, stay inside the per-file warning handler.
 - **Rejected process-launch requests now report through the Run command UI.** IPC or Run-service promise failures are caught at the execution boundary and shown as a command-specific error instead of escaping the dialog/menu's fire-and-forget handlers as unhandled rejections.
 - **Workspace-root containment now accepts files beneath the filesystem root.** Upload conflict validation no longer constructs a `//` descendant prefix when the workspace is `/`; unit tests cover root-level and nested descendants.

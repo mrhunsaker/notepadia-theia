@@ -4,6 +4,7 @@ import { FileUri } from '@theia/core/lib/common/file-uri';
 import { WorkspaceFileService } from '@theia/workspace/lib/common';
 import { DefaultWorkspaceServer } from '@theia/workspace/lib/node/default-workspace-server';
 import * as fs from 'fs';
+import { isMissingWorkspaceRootError } from '../common/workspace-root';
 
 /**
  * Notepadia can be launched with a document, and Theia records whatever it was
@@ -29,22 +30,36 @@ export class NotepadiaWorkspaceServer extends DefaultWorkspaceServer {
             return undefined;
         }
         const restorable: string[] = [];
+        let selected: string | undefined;
         for (const root of data.recentRoots) {
-            if (await this.canRestoreWorkspaceRoot(root)) {
+            try {
+                if (await this.canRestoreWorkspaceRoot(root)) {
+                    restorable.push(root);
+                    selected ??= root;
+                }
+            } catch {
+                // Keep roots whose stat failed for a reason other than definite
+                // absence, but do not select an inaccessible root for startup.
                 restorable.push(root);
             }
         }
         if (restorable.length !== data.recentRoots.length) {
             await this.writeToUserHome({ recentRoots: restorable });
         }
-        return restorable[0];
+        return selected;
     }
 
     override async getRecentWorkspaces(): Promise<string[]> {
         const recent = await super.getRecentWorkspaces();
         const restorable: string[] = [];
         for (const root of recent) {
-            if (await this.canRestoreWorkspaceRoot(root)) {
+            try {
+                if (await this.canRestoreWorkspaceRoot(root)) {
+                    restorable.push(root);
+                }
+            } catch {
+                // Preserve inaccessible entries in the recent list so a
+                // temporarily unavailable mount can recover on a later launch.
                 restorable.push(root);
             }
         }
@@ -52,8 +67,14 @@ export class NotepadiaWorkspaceServer extends DefaultWorkspaceServer {
     }
 
     override async setMostRecentlyUsedWorkspace(rawUri: string): Promise<void> {
-        if (rawUri && !await this.canRestoreWorkspaceRoot(rawUri)) {
-            return;
+        if (rawUri) {
+            try {
+                if (!await this.canRestoreWorkspaceRoot(rawUri)) {
+                    return;
+                }
+            } catch {
+                return;
+            }
         }
         return super.setMostRecentlyUsedWorkspace(rawUri);
     }
@@ -72,8 +93,11 @@ export class NotepadiaWorkspaceServer extends DefaultWorkspaceServer {
         try {
             const stat = await fs.promises.stat(filePath);
             return stat.isDirectory() || (stat.isFile() && this.workspaceFileService.isWorkspaceFile(uri));
-        } catch {
-            return false;
+        } catch (error) {
+            if (isMissingWorkspaceRootError(error)) {
+                return false;
+            }
+            throw error;
         }
     }
 }
