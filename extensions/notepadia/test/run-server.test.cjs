@@ -57,7 +57,7 @@ describe('NotepadiaRunServer', () => {
         await nextTurn();
         child.emit('close', 0);
 
-        assert.deepEqual(await resultPromise, { launched: true });
+        assert.deepEqual(await resultPromise, { launched: true, code: 0, message: undefined });
         assert.equal(receivedOptions.cwd, process.cwd());
     });
 
