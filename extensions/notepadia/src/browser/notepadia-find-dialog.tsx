@@ -1081,8 +1081,10 @@ export class NotepadiaFindDialog extends ReactWidget {
     }
 
     protected setOptions(patch: Partial<FindOptions>): void {
+        // The find-state subscription above owns rendering for every change.
+        // Calling update() here as well schedules a duplicate ReactWidget
+        // render for each keystroke and can reset the controlled input caret.
         this.findState.set(patch);
-        this.update();
     }
 
     protected setMode(mode: NotepadiaSearchMode): void {

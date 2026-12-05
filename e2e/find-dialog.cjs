@@ -47,6 +47,27 @@ async function editorText(page) {
         JSON.stringify(tabs));
     assert('dialog focuses "Find what" on open', await page.evaluate(() =>
         document.activeElement && document.activeElement.id === 'notepadia-find-term'));
+
+    // A controlled input must keep the caret at its edit position after each
+    // shared-state update. Duplicate widget updates used to move it to the end.
+    await setFindText(page, 'abcd');
+    await page.evaluate(() => {
+        const input = document.querySelector('#notepadia-find-term');
+        input.focus();
+        input.setSelectionRange(2, 2);
+    });
+    await page.keyboard.press('Backspace');
+    await sleep(250);
+    const caretAfterInteriorDelete = await page.evaluate(() => {
+        const input = document.querySelector('#notepadia-find-term');
+        return { value: input.value, start: input.selectionStart, end: input.selectionEnd };
+    });
+    assert('Backspace preserves the interior find-input caret',
+        caretAfterInteriorDelete.value === 'acd'
+            && caretAfterInteriorDelete.start === 1
+            && caretAfterInteriorDelete.end === 1,
+        JSON.stringify(caretAfterInteriorDelete));
+    await setFindText(page, 'foo');
     assert('dialog is a marked-up tablist/tabpanel structure', await page.evaluate(() => {
         const panel = document.querySelector('.notepadia-find-panel');
         return !!panel
