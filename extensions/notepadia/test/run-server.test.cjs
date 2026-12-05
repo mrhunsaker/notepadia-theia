@@ -7,6 +7,7 @@ const { PassThrough } = require('node:stream');
 const childProcess = require('node:child_process');
 const { NotepadiaRunServer } = require('../lib/electron-main/notepadia-run-server.js');
 const allowAll = { authorize: async () => true, clearApprovals: async () => undefined };
+const nextTurn = () => new Promise(resolve => setImmediate(resolve));
 
 class FakeChild extends EventEmitter {
     constructor() {
@@ -26,6 +27,7 @@ describe('NotepadiaRunServer', () => {
         });
 
         const resultPromise = new NotepadiaRunServer(allowAll).run('npm test', '/workspace');
+        await nextTurn();
         child.stdout.write('standard output');
         child.stderr.write(' diagnostic');
         child.emit('close', 7);
@@ -52,6 +54,7 @@ describe('NotepadiaRunServer', () => {
         });
 
         const resultPromise = new NotepadiaRunServer(allowAll).run('node --version');
+        await nextTurn();
         child.emit('close', 0);
 
         assert.deepEqual(await resultPromise, { launched: true });
@@ -63,6 +66,7 @@ describe('NotepadiaRunServer', () => {
         t.mock.method(childProcess, 'spawn', () => child);
 
         const resultPromise = new NotepadiaRunServer(allowAll).run('missing-command');
+        await nextTurn();
         child.emit('error', new Error('ENOENT'));
 
         assert.deepEqual(await resultPromise, { launched: false, message: 'ENOENT' });
@@ -84,6 +88,7 @@ describe('NotepadiaRunServer', () => {
         t.mock.method(childProcess, 'spawn', () => child);
 
         const resultPromise = new NotepadiaRunServer(allowAll).run('noisy-command');
+        await nextTurn();
         child.stdout.write('a'.repeat(48 * 1024));
         child.stderr.write('b'.repeat(48 * 1024));
         child.emit('close', 0);
@@ -99,6 +104,7 @@ describe('NotepadiaRunServer', () => {
         t.mock.method(childProcess, 'spawn', () => child);
 
         const resultPromise = new NotepadiaRunServer(allowAll).run('racing-command');
+        await nextTurn();
         child.emit('error', new Error('launch failed'));
         child.emit('close', 0);
 
