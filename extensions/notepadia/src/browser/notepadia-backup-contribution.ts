@@ -399,9 +399,6 @@ export class NotepadiaBackupContribution implements FrontendApplicationContribut
         }
         this.toDispose.push(this.shell.onDidAddWidget(widget => this.watchWidget(widget)));
         this.toDispose.push(this.shell.onDidRemoveWidget(widget => {
-            const subscriptions = this.widgetDisposables.get(widget);
-            subscriptions?.dispose();
-            this.widgetDisposables.delete(widget);
             const key = this.keyFor(widget as EditorWidget);
             if (!key) {
                 return;
