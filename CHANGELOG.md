@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Local-files lifecycle hooks are now registered with the frontend application.** The contribution's start/stop cleanup handlers run reliably, so editor-tab handle cleanup and listener disposal are not skipped.
+
 - **Document List listener wiring is now idempotent across widget reattachment.** The widget installs its shared-document and active-document subscriptions once per instance, preventing duplicate updates if the same widget is detached and attached again.
 - **The hidden file picker now settles when the native dialog returns focus without `change` or `cancel`.** A deferred focus fallback resolves dismissal after the browser event queue has delivered any real selection event, and the input/listeners are cleaned up exactly once. The local-files E2E suite simulates the focus-only platform behavior.
 - **Out-of-order crash-backup captures can no longer commit stale snapshots.** Each document has a latest-capture token checked after asynchronous reads and before IndexedDB writes/deletes; a newer edit or save invalidates older work, and shutdown invalidates outstanding captures.
