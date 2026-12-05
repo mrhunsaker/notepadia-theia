@@ -372,6 +372,39 @@ async function findAll(page, term, groups) {
         JSON.stringify(await caret(page)) === JSON.stringify({ line: 2, column: 7 }),
         JSON.stringify(await caret(page)));
 
+    // A search result can outlive its file. Opening a deleted hit must report
+    // a contextual error instead of leaking a rejected promise from the row.
+    const staleName = 'stale-search-hit.txt';
+    const stalePath = path.join(WS, staleName);
+    fs.writeFileSync(stalePath, 'stale-token', 'utf8');
+    await openFindDialog(page);
+    await clickDialogTab(page, 'Find in Files');
+    await setFindText(page, 'stale-token');
+    await setField(page, 'notepadia-find-filters', staleName);
+    await clickDialogButton(page, 'Find All');
+    await page.waitForFunction(
+        () => Array.from(document.querySelectorAll('[data-notepadia-search-row="group"] .notepadia-search-results-label'))
+            .some(label => label.textContent.includes('Search "stale-token"')),
+        { timeout: 20000 });
+    await closeDialog(page);
+    fs.rmSync(stalePath, { force: true });
+    const staleHit = await page.$('[data-notepadia-search-row="hit"]');
+    assert('the stale search hit remains visible after its file is removed', Boolean(staleHit));
+    await staleHit.click();
+    const staleDeadline = Date.now() + 10000;
+    let staleMessages = [];
+    while (Date.now() < staleDeadline) {
+        staleMessages = await page.$eval('.theia-notification-message',
+            els => els.map(el => (el.textContent || '').trim()));
+        if (staleMessages.some(message => message.includes('Could not open search result'))) {
+            break;
+        }
+        await sleep(200);
+    }
+    assert('opening a stale result reports a file-specific error',
+        staleMessages.some(message => message.includes('Could not open search result') && message.includes(staleName)),
+        JSON.stringify(staleMessages));
+
     assert('no page errors during the search results pass', errors.length === 0, JSON.stringify(errors));
     await finish(browser, page);
 })().catch(error => {

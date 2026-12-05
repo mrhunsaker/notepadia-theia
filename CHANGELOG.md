@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Stale Search Results hits now fail visibly instead of leaking rejected promises.** If a file is deleted or becomes unavailable after a search, opening its hit reports a file-specific error and leaves the stored results intact. The Search Results E2E suite now deletes a searched file before activating its hit.
 - **Find and Replace text fields now restore their post-edit selection after ReactWidget updates.** The shared-state subscription remains the single render trigger, and the input selection/caret is reapplied after the controlled render so interior edits do not jump to the end.
 - **Find input edits no longer schedule duplicate dialog renders.** The shared find-state subscription is now the single render trigger for option changes, avoiding a second ReactWidget update on every keystroke. The Find dialog E2E suite checks that Backspace at an interior caret position preserves the resulting caret position.
 - **Handle-backed local saves no longer mark newer edits as saved.** After a successful write, Notepadia clears the tab's dirty state only when the live editor buffer still matches the exact text snapshot written to disk. A deferred-write E2E regression edits the document while Ctrl+S is pending and verifies the later edit remains dirty.
