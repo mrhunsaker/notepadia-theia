@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A late IndexedDB success after a blocked backup-store open now closes its connection.** The open request tracks promise settlement; if another window later releases the version lock, the otherwise-unreachable database connection is closed instead of blocking future upgrades.
 - **Crash-backup watching now responds when the preference is enabled mid-session.** Editor listeners are installed independently of the initial setting, while capture/debounce and close cleanup remain gated by the current preference; users no longer need to restart after turning backups on.
 - **Supplementary Unicode characters remain intact in text-editing operations.** Overtype replaces the full UTF-16 width of the character under the caret, repeated Column Editor mode cycles complete Unicode code points, and Split Lines never wraps between surrogate halves. Unit and editor E2E coverage exercise emoji cases.
 - **Transient workspace filesystem errors no longer erase recent roots.** Only `ENOENT` and `ENOTDIR` prune a saved root; access and I/O failures preserve it in the MRU while skipping it for the current startup selection. Unit tests cover definitive versus ambiguous stat errors.

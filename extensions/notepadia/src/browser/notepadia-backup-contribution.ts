@@ -153,17 +153,39 @@ export class NotepadiaBackupContribution implements FrontendApplicationContribut
     protected openConnection(): Promise<IDBDatabase> {
         return new Promise<IDBDatabase>((resolve, reject) => {
             const request = indexedDB.open(BACKUP_DB_NAME, BACKUP_DB_VERSION);
+            let settled = false;
             request.onupgradeneeded = () => {
                 const db = request.result;
                 if (!db.objectStoreNames.contains(BACKUP_STORE)) {
                     db.createObjectStore(BACKUP_STORE, { keyPath: 'key' });
                 }
             };
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error ?? new Error('backup store unavailable'));
+            request.onsuccess = () => {
+                if (settled) {
+                    // A blocked open can later succeed after the other window
+                    // closes. Its promise already rejected, so close the now
+                    // unreachable connection rather than leaking a blocker.
+                    request.result.close();
+                    return;
+                }
+                settled = true;
+                resolve(request.result);
+            };
+            request.onerror = () => {
+                if (!settled) {
+                    settled = true;
+                    reject(request.error ?? new Error('backup store unavailable'));
+                }
+            };
             // Another window holding an older version open would block the
-            // upgrade forever; failing fast keeps the editor working.
-            request.onblocked = () => reject(new Error('backup store blocked by another window'));
+            // upgrade forever; failing fast keeps the editor working. A later
+            // success is handled above and its otherwise-lost connection closed.
+            request.onblocked = () => {
+                if (!settled) {
+                    settled = true;
+                    reject(new Error('backup store blocked by another window'));
+                }
+            };
         });
     }
 
