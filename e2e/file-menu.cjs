@@ -40,7 +40,7 @@ async function fileMenuEntries(page) {
 }
 
 async function activateTab(page, title) {
-    const labels = await page.$$('.lm-TabBar .lm-TabBar-tabLabel');
+    const labels = await page.$('.lm-TabBar .lm-TabBar-tabLabel');
     for (const label of labels) {
         if (((await label.evaluate(e => e.textContent)) || '').trim() === title) {
             await label.click();
@@ -49,6 +49,33 @@ async function activateTab(page, title) {
         }
     }
     return false;
+}
+
+// Exercise a tab switch while a modal command dialog is open. A DOM click
+// bypasses the modal overlay, allowing the command's captured editor and the
+// workbench's current editor to diverge deterministically.
+async function activateTabBehindDialog(page, title) {
+    return page.evaluate(title => {
+        const label = Array.from(document.querySelectorAll('.lm-TabBar .lm-TabBar-tabLabel'))
+            .find(element => (element.textContent || '').trim() === title);
+        const tab = label?.closest('.lm-TabBar-tab');
+        if (!tab) {
+            return false;
+        }
+        const rect = tab.getBoundingClientRect();
+        const event = {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            clientX: rect.left + rect.width / 2,
+            clientY: rect.top + rect.height / 2
+        };
+        // Lumino activates tabs from its mouse event sequence; HTMLElement.click()
+        // does not exercise that path and would leave the original tab active.
+        tab.dispatchEvent(new MouseEvent('mousedown', event));
+        tab.dispatchEvent(new MouseEvent('mouseup', event));
+        return tab.classList.contains('lm-mod-current');
+    }, title);
 }
 
 async function notifications(page) {
@@ -226,6 +253,40 @@ async function waitForNotification(page, needle) {
             && !preservedTarget.includes('SOURCE'), JSON.stringify(preservedTarget));
         clean('menu-rename-source.txt', 'menu-rename-target.txt');
 
+        // --- BUG-FILE-001: renaming must retain the initiating editor -----------
+        clean('menu-rename-active-source.txt', 'menu-rename-active-other.txt', 'menu-rename-active-renamed.txt');
+        write('menu-rename-active-source.txt', 'SOURCE BUFFER\n');
+        write('menu-rename-active-other.txt', 'OTHER BUFFER\n');
+        await openFile(page, 'menu-rename-active-other.txt');
+        await openFile(page, 'menu-rename-active-source.txt');
+        await clickMenuItem(page, 'File', 'Rename...');
+        await waitFor(page, '.dialogContent input', 15000, 'active-editor rename dialog');
+        assert('rename dialog is open for the source tab',
+            await page.evaluate(() => document.querySelector('.dialogContent input[type="text"]').value)
+                === 'menu-rename-active-source.txt');
+        assert('a different tab can become active while rename is pending',
+            await activateTabBehindDialog(page, 'menu-rename-active-other.txt'));
+        await sleep(800);
+        await setDialogInput(page, 'menu-rename-active-renamed.txt');
+        await clickDialogButton(page, 'Rename');
+        await sleep(3000);
+        await closeMenus(page);
+        assert('pending rename moves the file belonging to the initiating tab',
+            !exists('menu-rename-active-source.txt') && exists('menu-rename-active-renamed.txt'));
+        if (exists('menu-rename-active-renamed.txt')) {
+            assert('pending rename preserves the initiating tab text, not the newly active tab text',
+                read('menu-rename-active-renamed.txt') === 'SOURCE BUFFER\n',
+                JSON.stringify(read('menu-rename-active-renamed.txt')));
+        }
+        assert('switching tabs during rename does not alter the other file',
+            read('menu-rename-active-other.txt') === 'OTHER BUFFER\n',
+            JSON.stringify(read('menu-rename-active-other.txt')));
+        titles = await tabTitles(page);
+        assert('the renamed source tab follows its new path',
+            titles.includes('menu-rename-active-renamed.txt') && !titles.includes('menu-rename-active-source.txt'),
+            titles.join(', '));
+        clean('menu-rename-active-source.txt', 'menu-rename-active-other.txt', 'menu-rename-active-renamed.txt');
+
         // --- Save a Copy As on an untitled document -------------------------------
         // This is the one case where a copy is the only way to get the text out
         // of the browser, so it must not depend on there being a file behind the
@@ -257,7 +318,8 @@ async function waitForNotification(page, needle) {
             titles.some(t => t.startsWith('new ')), titles.join(', '));
 
         clean('menu-notes.txt', 'menu-notes-copy.txt', 'menu-untitled-copy.txt',
-            'menu-rename-source.txt', 'menu-rename-target.txt');
+            'menu-rename-source.txt', 'menu-rename-target.txt',
+            'menu-rename-active-source.txt', 'menu-rename-active-other.txt', 'menu-rename-active-renamed.txt');
         assert('no page errors', errors.length === 0, JSON.stringify(errors.slice(0, 3)));
     } catch (e) {
         console.log('FAIL file-menu suite -- ' + e.message);
