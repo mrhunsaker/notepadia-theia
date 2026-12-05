@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Rejected process-launch requests now report through the Run command UI.** IPC or Run-service promise failures are caught at the execution boundary and shown as a command-specific error instead of escaping the dialog/menu's fire-and-forget handlers as unhandled rejections.
 - **Workspace-root containment now accepts files beneath the filesystem root.** Upload conflict validation no longer constructs a `//` descendant prefix when the workspace is `/`; unit tests cover root-level and nested descendants.
 - **Stale Search Results hits now fail visibly instead of leaking rejected promises.** If a file is deleted or becomes unavailable after a search, opening its hit reports a file-specific error and leaves the stored results intact. The Search Results E2E suite now deletes a searched file before activating its hit.
 - **Find and Replace text fields now restore their post-edit selection after ReactWidget updates.** The shared-state subscription remains the single render trigger, and the input selection/caret is reapplied after the controlled render so interior edits do not jump to the end.

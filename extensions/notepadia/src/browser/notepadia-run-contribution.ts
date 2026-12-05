@@ -432,7 +432,15 @@ export class NotepadiaRunContribution implements CommandContribution, MenuContri
             return;
         }
         if (this.canSpawn() && this.processLaunchAllowed()) {
-            await this.spawn(expanded);
+            try {
+                await this.spawn(expanded);
+            } catch (error) {
+                // Run commands are launched from fire-and-forget UI handlers.
+                // Keep IPC/service rejections inside this command boundary so
+                // they become a visible error instead of an unhandled promise.
+                const reason = error instanceof Error ? error.message : String(error);
+                this.messageService.error(`Could not run "${expanded}": ${reason}`);
+            }
             return;
         }
         if (this.canSpawn()) {
