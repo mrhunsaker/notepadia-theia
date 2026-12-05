@@ -459,12 +459,26 @@ export class NotepadiaLocalFilesContribution implements CommandContribution, Men
         document.body.appendChild(input);
 
         return new Promise(resolve => {
-            const finish = (files: File[] | undefined): void => {
+            let settled = false;
+            let focusTimer: ReturnType<typeof setTimeout> | undefined;
+            const cleanup = (): void => {
                 input.removeEventListener('change', onChange);
                 input.removeEventListener('cancel', onCancel);
+                window.removeEventListener('focus', onWindowFocus);
+                if (focusTimer !== undefined) {
+                    clearTimeout(focusTimer);
+                    focusTimer = undefined;
+                }
                 if (input.parentNode) {
                     input.parentNode.removeChild(input);
                 }
+            };
+            const finish = (files: File[] | undefined): void => {
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                cleanup();
                 if (!files || files.length === 0) {
                     resolve(undefined);
                     return;
@@ -475,11 +489,19 @@ export class NotepadiaLocalFilesContribution implements CommandContribution, Men
                 }))).then(resolve, () => resolve(undefined));
             };
             const onChange = (): void => finish(input.files ? Array.from(input.files) : undefined);
-            // `cancel` is not universal; onChange covers the browsers that do
-            // not fire it.
             const onCancel = (): void => finish(undefined);
+            const onWindowFocus = (): void => {
+                // Some browsers/platforms emit neither change nor cancel when
+                // the native picker is dismissed. Returning focus is the
+                // remaining signal; defer one task so a real change event wins.
+                focusTimer = setTimeout(() => {
+                    focusTimer = undefined;
+                    finish(input.files ? Array.from(input.files) : undefined);
+                }, 0);
+            };
             input.addEventListener('change', onChange);
             input.addEventListener('cancel', onCancel);
+            window.addEventListener('focus', onWindowFocus);
             input.click();
         });
     }
