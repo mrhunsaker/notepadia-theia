@@ -2,15 +2,6 @@
 
 ## Unreleased
 
-- **Supplementary Unicode characters remain intact in text-editing operations.** Overtype replaces the full UTF-16 width of the character under the caret, repeated Column Editor mode cycles complete Unicode code points, and Split Lines never wraps between surrogate halves. Unit and editor E2E coverage exercise emoji cases.
-- **Transient workspace filesystem errors no longer erase recent roots.** Only `ENOENT` and `ENOTDIR` prune a saved root; access and I/O failures preserve it in the MRU while skipping it for the current startup selection. Unit tests cover definitive versus ambiguous stat errors.
-- **Session restore opens the selected active document only once.** The active file is ordered last so it receives focus without a second open attempt; failures opening any session file, including the active one, stay inside the per-file warning handler.
-- **Rejected process-launch requests now report through the Run command UI.** IPC or Run-service promise failures are caught at the execution boundary and shown as a command-specific error instead of escaping the dialog/menu's fire-and-forget handlers as unhandled rejections.
-- **Workspace-root containment now accepts files beneath the filesystem root.** Upload conflict validation no longer constructs a `//` descendant prefix when the workspace is `/`; unit tests cover root-level and nested descendants.
-- **Stale Search Results hits now fail visibly instead of leaking rejected promises.** If a file is deleted or becomes unavailable after a search, opening its hit reports a file-specific error and leaves the stored results intact. The Search Results E2E suite now deletes a searched file before activating its hit.
-- **Find and Replace text fields now restore their post-edit selection after ReactWidget updates.** The shared-state subscription remains the single render trigger, and the input selection/caret is reapplied after the controlled render so interior edits do not jump to the end.
-- **Find input edits no longer schedule duplicate dialog renders.** The shared find-state subscription is now the single render trigger for option changes, avoiding a second ReactWidget update on every keystroke. The Find dialog E2E suite checks that Backspace at an interior caret position preserves the resulting caret position.
-- **Handle-backed local saves no longer mark newer edits as saved.** After a successful write, Notepadia clears the tab's dirty state only when the live editor buffer still matches the exact text snapshot written to disk. A deferred-write E2E regression edits the document while Ctrl+S is pending and verifies the later edit remains dirty.
 - **File Rename now keeps the editor that initiated the command.** If another tab becomes active while the Rename dialog is open, the move still carries the initiating tab's latest buffer rather than copying text from the newly active tab. The File menu E2E suite covers this interleaving.
 
 - **A full bug-scan remediation pass covers 31 audited issues across the
