@@ -68,6 +68,9 @@ export class NotepadiaBackupContribution implements FrontendApplicationContribut
     /** Per-widget debounce handles, so typing does not write on every keystroke. */
     protected readonly pendingWrites = new Map<string, ReturnType<typeof setTimeout>>();
 
+    /** Latest in-flight capture token per document; stale async work cannot commit. */
+    protected readonly captureTokens = new Map<string, object>();
+
     /** Per-widget subscriptions are released as soon as their editor closes. */
     protected readonly widgetDisposables = new Map<Widget, DisposableCollection>();
 
@@ -121,6 +124,7 @@ export class NotepadiaBackupContribution implements FrontendApplicationContribut
             clearTimeout(handle);
         }
         this.pendingWrites.clear();
+        this.captureTokens.clear();
         for (const disposables of this.widgetDisposables.values()) {
             disposables.dispose();
         }
@@ -242,10 +246,12 @@ export class NotepadiaBackupContribution implements FrontendApplicationContribut
         }
     }
 
-    protected async write(record: BackupRecord): Promise<void> {
+    protected async write(record: BackupRecord, shouldCommit: () => boolean = () => true): Promise<void> {
         try {
-            await this.withStore('readwrite', store => store.put(record));
-            await this.enforceBudget();
+            await this.withStore('readwrite', store => shouldCommit() ? store.put(record) : undefined);
+            if (shouldCommit()) {
+                await this.enforceBudget();
+            }
         } catch (error) {
             // Quota is the expected failure here, not an exception. A failed
             // backup must never surface as a broken editor.
@@ -253,9 +259,9 @@ export class NotepadiaBackupContribution implements FrontendApplicationContribut
         }
     }
 
-    protected async remove(key: string): Promise<void> {
+    protected async remove(key: string, shouldCommit: () => boolean = () => true): Promise<void> {
         try {
-            await this.withStore('readwrite', store => store.delete(key));
+            await this.withStore('readwrite', store => shouldCommit() ? store.delete(key) : undefined);
         } catch (error) {
             console.warn('[notepadia] backup delete failed', error);
         }
@@ -284,52 +290,72 @@ export class NotepadiaBackupContribution implements FrontendApplicationContribut
         if (!key) {
             return;
         }
-        // The decision itself is pure and unit-tested; this only supplies the
-        // facts it needs. The content has to be read to know its size, which is
-        // why a Monaco-backed widget is required before the policy can run.
-        const editor = MonacoEditor.get(widget);
-        const control = editor?.getControl();
-        const model = control?.getModel();
-        const dirty = Saveable.isDirty(widget);
-        if (!control || !model) {
-            // A widget we cannot read cannot be compared with its snapshot, so
-            // the only evidence left is the snapshot against the file on disk:
-            // equal means the save already landed and the snapshot is obsolete.
-            // See decideUnreadableBackupAction for why a dirty buffer is kept.
-            const stored = await this.read(key);
-            if (stored && decideUnreadableBackupAction({
+        const token = {};
+        this.captureTokens.set(key, token);
+        const isCurrent = (): boolean => this.isEnabled() && this.captureTokens.get(key) === token;
+        try {
+            // The token is replaced whenever a newer capture starts. Every
+            // asynchronous boundary checks it so an older snapshot cannot
+            // overwrite or delete the result of a later edit/save.
+            const editor = MonacoEditor.get(widget);
+            const control = editor?.getControl();
+            const model = control?.getModel();
+            const dirty = Saveable.isDirty(widget);
+            if (!control || !model) {
+                const stored = await this.read(key);
+                if (!isCurrent()) {
+                    return;
+                }
+                const fileText = await this.readFileText(widget);
+                if (!isCurrent()) {
+                    return;
+                }
+                if (stored && decideUnreadableBackupAction({
+                    enabled: this.isEnabled(),
+                    dirty,
+                    backupMatchesFile: fileText === stored.content
+                }) === 'clear') {
+                    await this.remove(key, isCurrent);
+                }
+                return;
+            }
+            const content = model.getValue();
+            const evidence = await this.clearEvidence(key, widget, content);
+            if (!isCurrent()) {
+                return;
+            }
+            const action = decideBackupAction({
                 enabled: this.isEnabled(),
                 dirty,
-                backupMatchesFile: (await this.readFileText(widget)) === stored.content
-            }) === 'clear') {
-                await this.remove(key);
+                tooLarge: !isBackupableSize(content),
+                ...evidence
+            });
+            if (action === 'clear') {
+                await this.remove(key, isCurrent);
+                return;
             }
-            return;
+            if (action === 'skip') {
+                return;
+            }
+            const position = control.getPosition();
+            const mtime = await this.mtimeFor(widget);
+            if (!isCurrent()) {
+                return;
+            }
+            await this.write(createBackupRecord({
+                key,
+                label: widget.title.label,
+                content,
+                line: position?.lineNumber ?? 1,
+                column: position?.column ?? 1,
+                savedAt: Date.now(),
+                ...mtime
+            }), isCurrent);
+        } finally {
+            if (this.captureTokens.get(key) === token) {
+                this.captureTokens.delete(key);
+            }
         }
-        const content = model.getValue();
-        const action = decideBackupAction({
-            enabled: this.isEnabled(),
-            dirty,
-            tooLarge: !isBackupableSize(content),
-            ...(await this.clearEvidence(key, widget, content))
-        });
-        if (action === 'clear') {
-            await this.remove(key);
-            return;
-        }
-        if (action === 'skip') {
-            return;
-        }
-        const position = control.getPosition();
-        await this.write(createBackupRecord({
-            key,
-            label: widget.title.label,
-            content,
-            line: position?.lineNumber ?? 1,
-            column: position?.column ?? 1,
-            savedAt: Date.now(),
-            ...(await this.mtimeFor(widget))
-        }));
     }
 
     /**

@@ -273,7 +273,6 @@ export default new ContainerModule((bind, _unbind, isBound, rebind) => {
     bind(NotepadiaLocalFilesContribution).toSelf().inSingletonScope();
     bind(CommandContribution).toService(NotepadiaLocalFilesContribution);
     bind(MenuContribution).toService(NotepadiaLocalFilesContribution);
-    bind(FrontendApplicationContribution).toService(NotepadiaLocalFilesContribution);
 
     bind(NotepadiaThemeContribution).toSelf().inSingletonScope();
     bind(FrontendApplicationContribution).toService(NotepadiaThemeContribution);
