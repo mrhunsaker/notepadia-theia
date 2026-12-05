@@ -1,0 +1,132 @@
+{
+  "title": "Electron main-process and cross-platform audit findings",
+  "repository": "mrhunsaker/notepadia-theia",
+  "base_branch": "main",
+  "scope": [
+    "Electron main-process command execution and launch-path handling",
+    "Existing browser/Electron integration-test coverage and CI platform matrix"
+  ],
+  "findings": [
+    {
+      "id": "BUG-RUN-IPC-001",
+      "title": "Electron process-launch authorization is enforced only in the renderer",
+      "severity": "P1",
+      "confidence": "confirmed-by-code; exploitability depends on renderer/IPC threat model",
+      "category": "security-hardening",
+      "evidence": [
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-run-contribution.ts",
+          "detail": "execute() checks notepadia.run.allowProcessLaunch before calling runService.run()."
+        },
+        {
+          "file": "extensions/notepadia/src/electron-main/notepadia-run-server.ts",
+          "detail": "run(command, cwd) directly invokes child_process.spawn(command, { shell: true, ... }) and does not independently verify authorization."
+        },
+        {
+          "file": "extensions/notepadia/src/electron-main/notepadia-electron-main-module.ts",
+          "detail": "The run service is exposed through an ElectronConnectionHandler RPC channel."
+        }
+      ],
+      "impact": "The preference is a UI-side gate rather than an authorization check at the privileged process-launch boundary. If an untrusted or compromised renderer can invoke the RPC service, arbitrary shell commands can be launched even while the preference is false.",
+      "recommended_plan": [
+        "Define the trust boundary for Electron RPC and decide whether renderer-originated commands are trusted.",
+        "If the preference is intended as a security control, enforce authorization in Electron main rather than relying solely on the frontend.",
+        "Avoid trusting a renderer-supplied boolean; use a main-process-owned authorization state or a narrowly scoped, explicit user-approved capability.",
+        "Add integration tests proving launch is denied when disabled and allowed only after the supported enablement flow."
+      ],
+      "verification_required": [
+        "Confirm the Electron RPC channel's exposure and renderer isolation assumptions for the shipped build.",
+        "Test direct RPC invocation with the preference disabled and enabled."
+      ]
+    },
+    {
+      "id": "BUG-ELECTRON-PATH-001",
+      "title": "Filesystem stat failure does not actually fall back from an invalid Electron launch path",
+      "severity": "P2",
+      "confidence": "confirmed-by-code; user-visible behavior requires runtime reproduction",
+      "category": "startup-and-workspace-lifecycle",
+      "evidence": [
+        {
+          "file": "extensions/notepadia/src/electron-main/notepadia-electron-main-application.ts",
+          "detail": "When realpath() succeeds but fs.promises.stat(filePath) throws, the catch logs that the app is falling back to the default workspace location, but execution continues to openWindowWithWorkspace(filePath)."
+        }
+      ],
+      "impact": "A path that disappears or becomes inaccessible between realpath() and stat(), or whose stat fails for another filesystem reason, is still passed to workspace startup despite the fallback message. This can cause startup failure or an unexpected workspace state.",
+      "recommended_plan": [
+        "Make the stat-failure branch explicitly clear or reject filePath and route to the intended default/restore behavior.",
+        "Preserve the distinction between first-instance startup, second-instance launch, and missing file argument.",
+        "Add deterministic tests by injecting filesystem operations or extracting path classification into a testable helper."
+      ],
+      "verification_required": [
+        "Reproduce a path disappearing or becoming inaccessible between realpath() and stat().",
+        "Verify first-instance and second-instance behavior after the fallback."
+      ]
+    },
+    {
+      "id": "TEST-ELECTRON-001",
+      "title": "Electron integration coverage does not exercise privileged Run IPC or document/workspace launch arguments",
+      "severity": "P2",
+      "confidence": "confirmed-test-gap",
+      "category": "test-coverage",
+      "evidence": [
+        {
+          "file": "e2e/run-menu.cjs",
+          "detail": "The Run-menu E2E suite runs against the browser application and covers URL opening, variable expansion, saved commands, and dialog behavior; it cannot exercise child_process.spawn."
+        },
+        {
+          "file": "scripts/electron-smoke.mjs",
+          "detail": "The packaged Electron smoke test covers window startup, toolbar rendering, workspace trust, and native keybindings, but does not test Run IPC, process-launch authorization, or file/workspace launch argument classification."
+        },
+        {
+          "file": ".github/workflows/e2e.yml",
+          "detail": "The E2E workflow runs on ubuntu-latest and invokes browser E2E suites."
+        }
+      ],
+      "impact": "The privileged desktop execution path and Electron command-line file-opening behavior lack automated integration coverage in the regular E2E workflow. Regressions in these paths may pass browser E2E and current Electron smoke checks.",
+      "recommended_plan": [
+        "Add packaged or test-harness Electron integration tests for Run IPC authorization, process spawn success/failure, and command timeout reporting.",
+        "Add Electron launch-argument tests for directories, workspace files, ordinary documents, nonexistent paths, and second-instance launches.",
+        "Keep browser-only E2E coverage separate and label which platform-specific behaviors are not covered."
+      ],
+      "verification_required": [
+        "Determine whether existing release-only workflows already exercise any of these cases before adding duplicate tests."
+      ]
+    },
+    {
+      "id": "TEST-PLATFORM-001",
+      "title": "Regular CI does not run the test suite on Windows or macOS",
+      "severity": "P2",
+      "confidence": "confirmed-ci-configuration",
+      "category": "test-coverage",
+      "evidence": [
+        {
+          "file": ".github/workflows/build.yml",
+          "detail": "The build workflow runs on ubuntu-latest only."
+        },
+        {
+          "file": ".github/workflows/e2e.yml",
+          "detail": "The browser E2E workflow runs on ubuntu-latest only."
+        },
+        {
+          "file": ".github/workflows/test-builds.yml",
+          "detail": "Windows and macOS workflows are workflow_dispatch-only and perform packaging/smoke checks, not the full unit and browser E2E suites."
+        }
+      ],
+      "impact": "Platform-specific filesystem semantics, path handling, native module behavior, and Electron integration changes are not continuously regression-tested on Windows or macOS.",
+      "recommended_plan": [
+        "Add a targeted cross-platform test matrix for portable unit tests and Electron smoke/integration tests.",
+        "Keep the full browser E2E suite on Linux if runtime or cost makes a full matrix impractical.",
+        "Prioritize path normalization, file opening, local file operations, and process-launch behavior for platform-specific coverage."
+      ],
+      "verification_required": [
+        "Review actual release workflow triggers and platform smoke coverage before deciding the minimum CI matrix."
+      ]
+    }
+  ],
+  "audit_status": {
+    "application_code_changed": false,
+    "tests_executed": false,
+    "runtime_reproductions": false,
+    "classification": "Static repository audit only; runtime-dependent claims remain explicitly marked."
+  }
+}
