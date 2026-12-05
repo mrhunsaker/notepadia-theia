@@ -570,7 +570,7 @@ export class NotepadiaLocalFilesContribution implements CommandContribution, Men
             await writable.write(target.text);
             await writable.close();
             this.handles.set(target.uri.toString(), handle);
-            await this.markHandleTargetClean(target.uri);
+            await this.markHandleTargetClean(target.uri, target.text);
             await this.lastDirectory.set(handle);
             return 'saved';
         } catch (error) {
@@ -603,7 +603,7 @@ export class NotepadiaLocalFilesContribution implements CommandContribution, Men
         }
         // Only a completed write clears the dirty flag; a denied or failed one
         // leaves the tab dirty so the user can retry or save somewhere else.
-        await this.markHandleTargetClean(target.uri);
+        await this.markHandleTargetClean(target.uri, target.text);
         this.messageService.info(nls.localize(
             'notepadia/localFiles/savedBack',
             'Saved {0} to your computer.',
@@ -620,10 +620,14 @@ export class NotepadiaLocalFilesContribution implements CommandContribution, Men
      * this runs, so a failure to synchronise the flag must not be reported as
      * a save failure.
      */
-    protected async markHandleTargetClean(uri: URI): Promise<void> {
+    protected async markHandleTargetClean(uri: URI, savedText: string): Promise<void> {
         const editor = this.editorManager.all.find(widget =>
             NavigatableWidget.getUri(widget)?.toString() === uri.toString());
-        if (!editor || !editor.saveable.dirty) {
+        const model = editor ? MonacoEditor.get(editor)?.getControl()?.getModel() : undefined;
+        // The handle write may have taken long enough for the user to edit
+        // again. Only clear dirty state when the live buffer still matches the
+        // exact snapshot that was successfully written to disk.
+        if (!editor || !editor.saveable.dirty || !model || model.getValue() !== savedText) {
             return;
         }
         try {

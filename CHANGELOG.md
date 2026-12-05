@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Handle-backed local saves no longer mark newer edits as saved.** After a successful write, Notepadia clears the tab's dirty state only when the live editor buffer still matches the exact text snapshot written to disk. A deferred-write E2E regression edits the document while Ctrl+S is pending and verifies the later edit remains dirty.
 - **File Rename now keeps the editor that initiated the command.** If another tab becomes active while the Rename dialog is open, the move still carries the initiating tab's latest buffer rather than copying text from the newly active tab. The File menu E2E suite covers this interleaving.
 
 - **A full bug-scan remediation pass covers 31 audited issues across the
