@@ -1,0 +1,89 @@
+{
+  "title": "Workspace, editor lifecycle, and backend static audit findings",
+  "repository": "mrhunsaker/notepadia-theia",
+  "base_branch": "main",
+  "scope": [
+    "Node workspace-root restoration and MRU filtering",
+    "Session serialization and restoration",
+    "Local-file handle ownership and editor lifecycle",
+    "IndexedDB-backed browser picker-directory persistence",
+    "Backup watcher lifecycle and existing test coverage"
+  ],
+  "reviewed_paths": [
+    "extensions/notepadia/src/node/notepadia-backend-module.ts",
+    "extensions/notepadia/src/node/notepadia-workspace-server.ts",
+    "extensions/notepadia/src/common/workspace-root.ts",
+    "extensions/notepadia/src/common/sessions.ts",
+    "extensions/notepadia/src/browser/notepadia-session-contribution.ts",
+    "extensions/notepadia/src/browser/notepadia-session-layout.ts",
+    "extensions/notepadia/src/browser/notepadia-local-files-contribution.ts",
+    "extensions/notepadia/src/browser/notepadia-backup-contribution.ts",
+    "extensions/notepadia/src/browser/notepadia-recent-files-contribution.ts",
+    "extensions/notepadia/test/sessions.test.cjs",
+    "extensions/notepadia/test/workspace-root.test.cjs",
+    "e2e/session-restore.cjs",
+    "e2e/local-files.cjs"
+  ],
+  "findings": [
+    {
+      "id": "BUG-LOCAL-HANDLE-001",
+      "title": "Closed local-file tabs leave FileSystemHandle references in the contribution map",
+      "severity": "P2",
+      "confidence": "confirmed-by-code",
+      "category": "resource-lifecycle",
+      "evidence": [
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-local-files-contribution.ts",
+          "detail": "The handles map stores FileSystemHandleLike values keyed by untitled URI when a file is opened, and is also updated after Save As."
+        },
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-local-files-contribution.ts",
+          "detail": "currentTarget() reads the map, but the contribution contains no handles.delete() path and does not subscribe to editor/tab disposal."
+        },
+        {
+          "file": "e2e/local-files.cjs",
+          "detail": "The E2E suite opens and closes a handle-backed tab, but does not assert that its handle reference is released."
+        }
+      ],
+      "impact": "Every locally opened file handle remains strongly referenced for the lifetime of the frontend contribution, even after its editor is closed. Repeated open/close sessions can accumulate stale FileSystemHandle objects and retain associated browser resources/capabilities longer than needed.",
+      "recommended_plan": [
+        "Tie each handle entry to the lifetime of its editor/resource and delete it when the corresponding widget closes or its resource is disposed.",
+        "Handle the failure path where resource creation succeeds and handle registration occurs but opening the widget fails.",
+        "Ensure replacing a handle on Save To This Computer does not leave a second stale association.",
+        "Add an E2E or focused contribution test that opens, closes, and reopens multiple local files and verifies handle ownership is released."
+      ],
+      "verification_required": [
+        "Confirm the correct Theia/Lumino lifecycle event for all editor close paths, including close-with-save, close-without-save, and application shutdown.",
+        "Check whether any open-resource reuse path can legitimately share a URI before deleting a map entry."
+      ]
+    }
+  ],
+  "review_notes": [
+    {
+      "area": "Node workspace-root filtering",
+      "status": "no additional defect identified in reviewed paths",
+      "detail": "File-backed recent roots are stat-checked and retained only when they are directories or recognized workspace files; ordinary document files are excluded. Non-file URI roots are retained, consistent with allowing non-local workspace providers."
+    },
+    {
+      "area": "Named session parsing",
+      "status": "intentional behavior verified",
+      "detail": "The parser retains a file-URI activeFile even if it is absent from files, as asserted by the unit test. The session loader checks files.includes(activeFile) before opening it as the active document, so this is not recorded as a defect."
+    },
+    {
+      "area": "Picker-directory IndexedDB",
+      "status": "no confirmed current defect",
+      "detail": "The store uses a long-lived connection and does not currently handle onblocked or onversionchange. This is a migration/forward-compatibility consideration rather than a demonstrated defect with the current fixed database version."
+    },
+    {
+      "area": "Backup watcher lifecycle",
+      "status": "previous finding remains applicable",
+      "detail": "The watcher is started only from onStart when the preference is enabled; no preference-change listener was found to start watching when the user enables backups later in the same application session. See BUG-BACKUP-001 in the earlier audit file."
+    }
+  ],
+  "audit_status": {
+    "application_code_changed": false,
+    "tests_executed": false,
+    "runtime_reproductions": false,
+    "classification": "Static repository audit only. Findings are based on source and test inspection; runtime behavior has not been reproduced."
+  }
+}

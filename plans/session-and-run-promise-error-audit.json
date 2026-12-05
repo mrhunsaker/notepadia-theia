@@ -1,0 +1,93 @@
+{
+  "title": "Session and Run command promise error-handling audit",
+  "repository": "mrhunsaker/notepadia-theia",
+  "base_branch": "main",
+  "findings": [
+    {
+      "id": "BUG-SESSION-001",
+      "title": "Failed active-session document is reopened outside the per-document error handler",
+      "severity": "P2",
+      "confidence": "confirmed-by-code; failure path occurs when the active document cannot be opened",
+      "category": "session-loading-and-promise-error-handling",
+      "evidence": [
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-session-contribution.ts",
+          "detail": "loadSession() iterates data.files and wraps each openDocument(uri) call in try/catch, reporting a warning when an individual file cannot be opened."
+        },
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-session-contribution.ts",
+          "detail": "After the loop, loadSession() separately calls await this.openDocument(data.activeFile) when activeFile is included in data.files. This call is outside the try/catch and repeats the active file open already attempted in the loop."
+        }
+      ],
+      "impact": "When the active session document is missing, inaccessible, or otherwise fails to open, the loop catches and reports the failure. The subsequent activeFile activation attempts the same failing open again outside the handler, allowing the command promise to reject without a user-facing explanation and potentially generating an unhandled rejection.",
+      "recommended_plan": [
+        "Avoid reopening activeFile when it has already been successfully opened in the files loop; track successful opens and activate the existing widget instead.",
+        "Alternatively, wrap the active-file activation in the same error-reporting boundary and avoid duplicate open attempts.",
+        "Add a session-load test where activeFile is listed in files but its open operation rejects; assert one open attempt and one useful warning."
+      ],
+      "verification_required": [
+        "Exercise missing, permission-denied, and transiently unavailable active documents during session load.",
+        "Assert the command does not leak a rejected promise and does not issue a duplicate open request."
+      ]
+    },
+    {
+      "id": "BUG-RUN-001",
+      "title": "Run dialog discards execution promise failures instead of reporting them",
+      "severity": "P2",
+      "confidence": "confirmed-by-code; depends on run service rejecting rather than returning a launched=false result",
+      "category": "command-promise-error-handling",
+      "evidence": [
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-run-contribution.ts",
+          "detail": "The Run dialog's run callback invokes void this.execute(command), intentionally discarding the returned promise."
+        },
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-run-contribution.ts",
+          "detail": "execute() awaits spawn(), and spawn() awaits runService.run() without a catch. The service reports ordinary launch failures as a resolved result, but IPC/service rejection bypasses the existing result.message handling."
+        },
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-run-contribution.ts",
+          "detail": "Saved-command execution and the Manage dialog's Run callback also invoke void this.execute(command), with no shared rejection boundary."
+        }
+      ],
+      "impact": "If the Run IPC call rejects (for example, service disconnection or an unexpected backend exception), the Run dialog callback drops the promise and no MessageService error is shown. The rejection can surface as an unhandled promise rejection, leaving the user without actionable feedback.",
+      "recommended_plan": [
+        "Put a shared error boundary around Run command execution, preferably inside execute() or a wrapper used by every entry point.",
+        "Report a concise command-specific error through MessageService while preserving the resolved launched=false handling.",
+        "Add tests for runService.run() resolving with launched=false and rejecting, covering ad-hoc and saved-command execution."
+      ],
+      "verification_required": [
+        "Simulate an IPC rejection and assert a user-visible error and no unhandled rejection.",
+        "Verify ordinary process launch failures continue to display the service-provided message."
+      ]
+    }
+  ],
+  "review_notes": [
+    {
+      "area": "Print-window cleanup",
+      "status": "no new confirmed defect",
+      "detail": "Browser print uses a separate window; Electron in-place print removes injected DOM on afterprint and has a 60-second fallback cleanup timer."
+    },
+    {
+      "area": "Toolbar requestAnimationFrame focus callback",
+      "status": "not recorded",
+      "detail": "The callback is short-lived and checks for the target element at execution; no strong evidence of a user-visible defect was established."
+    },
+    {
+      "area": "View contribution delayed editor wiring",
+      "status": "no new confirmed defect",
+      "detail": "The delayed retry is bounded by MAX_WIRING_ATTEMPTS and widget disposal/model listeners are separately tracked."
+    },
+    {
+      "area": "Drop contribution listener teardown",
+      "status": "re-review required",
+      "detail": "The window capture listener is installed without a disposable or onStop removal. This is a single FrontendApplicationContribution singleton for the application lifetime, so repeated attachment is not established; the already-recorded capture-order concern remains the actionable candidate."
+    }
+  ],
+  "audit_status": {
+    "application_code_changed": false,
+    "tests_executed": false,
+    "runtime_reproductions": false,
+    "classification": "Static code-path findings; runtime rejection paths require targeted tests."
+  }
+}

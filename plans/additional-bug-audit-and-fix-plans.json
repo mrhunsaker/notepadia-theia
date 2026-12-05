@@ -1,0 +1,226 @@
+{
+  "schemaVersion": 1,
+  "title": "Additional Notepadia bug audit and fix plans",
+  "repository": "mrhunsaker/notepadia-theia",
+  "auditedAgainst": "main at 7cedea0a0e4935b3287de06bf40e316c77c5670b",
+  "planBranch": "plan/find-input-caret-and-bug-audit",
+  "purpose": "Record additional code-level bug candidates and actionable fix/test plans. This is a planning artifact only: no application code or tests are changed by this commit.",
+  "method": {
+    "scope": [
+      "Custom Notepadia browser contributions and widgets",
+      "Common pure logic and persistence helpers",
+      "Electron main-process updater and Run services",
+      "Workspace/session, local-file, backup, search, printing, and panel lifecycle paths",
+      "Existing repository issues and recent commit history"
+    ],
+    "limitations": [
+      "This was a static source audit through the GitHub repository interface; the application was not launched and no tests were executed.",
+      "Items marked runtime_verification_required are code-path findings or plausible compatibility/lifecycle defects, not claims of a reproduced production failure.",
+      "The audit is broad but cannot guarantee discovery of every defect. Third-party Theia/Monaco behavior and platform-specific APIs require runtime validation."
+    ]
+  },
+  "findings": [
+    {
+      "id": "BUG-DROP-001",
+      "title": "Global drop handler intercepts file-tree drops before target handlers can handle them",
+      "priority": "P1",
+      "confidence": "high",
+      "status": "code-ordering defect; runtime verification required",
+      "evidence": [
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-drop-contribution.ts",
+          "symbol": "NotepadiaDropContribution.onStart",
+          "detail": "The listener is registered on window with capture=true, then checks event.defaultPrevented and immediately prevents/stops the event when files are present."
+        }
+      ],
+      "reasoning": "A window capture listener runs before the event reaches the file-tree target and before ordinary target/bubble listeners can call preventDefault. Therefore the defaultPrevented guard cannot reliably detect that the file tree intends to handle the drop. The implementation comment promises that file-tree drops retain native handling, but the listener's phase makes that ordering assumption false for normal target/bubble handlers.",
+      "user_impact": "Dragging files onto the workspace/file tree may show the generic upload prompt instead of performing the file tree's normal drop behavior.",
+      "fix_plan": [
+        "Change interception to a phase/order that allows the intended file-tree handler to run first, typically a bubble-phase listener, and retain the defaultPrevented check.",
+        "If Theia's file-tree drop handler requires capture-phase coordination, explicitly detect file-tree drop targets using a robust composedPath/closest check and bypass those targets rather than relying on defaultPrevented.",
+        "Keep the generic upload prompt for otherwise-unhandled drops on the application surface.",
+        "Do not invoke the upload command until the user explicitly accepts the prompt."
+      ],
+      "tests": [
+        "E2E: drop a file onto the file tree and assert the native tree upload/open behavior runs without the generic prompt.",
+        "E2E: drop a file onto the editor/workbench background and assert the generic prompt appears.",
+        "E2E: drop a non-file payload and assert the handler leaves it untouched.",
+        "E2E: dismiss the prompt and assert no upload command runs; accept it and assert exactly one upload flow runs."
+      ],
+      "acceptanceCriteria": [
+        "File-tree drop handling is not intercepted by the global fallback.",
+        "Unhandled file drops still offer the upload flow.",
+        "No duplicate prompt or duplicate upload command occurs."
+      ],
+      "verification": "runtime_verification_required"
+    },
+    {
+      "id": "BUG-BACKUP-001",
+      "title": "Enabling crash backups after startup does not start editor watchers",
+      "priority": "P2",
+      "confidence": "high",
+      "status": "code-path defect; runtime verification required",
+      "evidence": [
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-backup-contribution.ts",
+          "symbol": "NotepadiaBackupContribution.onStart",
+          "detail": "watchEditors() is called only when isEnabled() is true during startup."
+        },
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-backup-contribution.ts",
+          "symbol": "NotepadiaBackupContribution.onDidInitializeLayout",
+          "detail": "Recovery is likewise gated by the current preference, but no preference-change subscription is installed to start watching later."
+        },
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-backup-contribution.ts",
+          "symbol": "NotepadiaBackupContribution.watchEditors",
+          "detail": "This is the only setup path that attaches content/dirty listeners to existing and newly added editors."
+        }
+      ],
+      "reasoning": "When notepadia.backup.enabled is false at application startup, the contribution never calls watchEditors. Turning the preference on later changes isEnabled(), but nothing subscribes to that transition or attaches the missing listeners. Backups remain inactive until the application is restarted.",
+      "user_impact": "A user who enables crash recovery from Settings during an active session may believe unsaved work is being protected when no editor listeners are installed.",
+      "fix_plan": [
+        "Subscribe to PreferenceService preference-change events for notepadia.backup.enabled.",
+        "When the preference transitions to enabled, attach editor watchers exactly once and begin capturing subsequent edits.",
+        "When it transitions to disabled, cancel pending debounce timers; ensure in-flight capture operations re-check the preference before committing a snapshot.",
+        "Keep startup recovery behavior explicit: enabling the preference mid-session should not silently restore stale backups into already-open editors unless that behavior is separately designed and tested.",
+        "Dispose the preference listener and editor subscriptions during shutdown."
+      ],
+      "tests": [
+        "Unit/integration: start with backup disabled, enable it, edit an existing editor, wait the configured interval, and assert a backup is written.",
+        "Integration: start disabled, enable it, open a new editor, edit it, and assert a backup is written.",
+        "Integration: enable then disable while a debounce is pending and assert no later snapshot is committed.",
+        "Integration: default-enabled startup still watches existing and newly opened editors without duplicate subscriptions."
+      ],
+      "acceptanceCriteria": [
+        "Changing the preference from disabled to enabled takes effect without restarting.",
+        "Repeated preference changes never register duplicate listeners.",
+        "Disabled backups do not write new snapshots."
+      ],
+      "verification": "runtime_verification_required"
+    },
+    {
+      "id": "BUG-LOCAL-001",
+      "title": "Fallback file picker can leave Open pending when cancellation emits neither change nor cancel",
+      "priority": "P2",
+      "confidence": "medium",
+      "status": "browser-compatibility candidate; verify against supported browser matrix",
+      "evidence": [
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-local-files-contribution.ts",
+          "symbol": "NotepadiaLocalFilesContribution.pickLocalFilesViaInput",
+          "detail": "The returned promise resolves only from the input change or cancel event. The source comment acknowledges that cancel is not universal, but no focus/visibility fallback resolves the no-event case."
+        }
+      ],
+      "reasoning": "On browsers/platform combinations where dismissing a file input dialog without selecting a file emits neither change nor cancel, the promise remains pending and the Open from Computer command never completes. The comment that onChange covers browsers without cancel does not cover the no-selection/no-change path.",
+      "user_impact": "On affected browsers, dismissing the local-file picker can leave the command flow hanging until the page is reloaded.",
+      "fix_plan": [
+        "Confirm the actual cancellation event behavior for every browser version in the project's support matrix before changing the implementation.",
+        "If a supported browser has the no-event behavior, add a conservative window-focus/visibility fallback that detects return from the picker and resolves only when no selection/change event occurred.",
+        "Ensure the fallback cannot race a delayed change event or resolve while the picker is still open.",
+        "Keep cleanup idempotent so event listeners and the hidden input are removed exactly once."
+      ],
+      "tests": [
+        "Browser E2E: select one file and assert the promise resolves with file contents.",
+        "Browser E2E: cancel the picker on each supported browser and assert the command resolves promptly.",
+        "Browser E2E: cancel then immediately reopen the picker and assert no stale listener resolves the second request.",
+        "Browser E2E: simulate delayed change after focus returns and assert the selected file is not discarded."
+      ],
+      "acceptanceCriteria": [
+        "Picker cancellation always settles the command on supported browsers.",
+        "No arbitrary timeout incorrectly treats a still-open picker as cancelled.",
+        "No hidden input or event-listener leak remains after success or cancellation."
+      ],
+      "verification": "browser_matrix_required"
+    },
+    {
+      "id": "BUG-MARK-001",
+      "title": "Search Mark retains editor controls and decoration collections after documents are closed",
+      "priority": "P2",
+      "confidence": "medium",
+      "status": "resource-lifecycle candidate; runtime verification required",
+      "evidence": [
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-search-mark.ts",
+          "symbol": "NotepadiaSearchMarkContribution.collections",
+          "detail": "The map stores both an editor control and an IEditorDecorationsCollection keyed by document URI."
+        },
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-search-mark.ts",
+          "symbol": "NotepadiaSearchMarkContribution.marks",
+          "detail": "Per-URI logical decoration data is retained independently."
+        },
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-search-mark.ts",
+          "symbol": "NotepadiaSearchMarkContribution.applyTo",
+          "detail": "A replacement control overwrites the map entry for a URI, but no close/dispose path is visible for the previous collection/control."
+        }
+      ],
+      "reasoning": "The contribution keeps strong references to Monaco controls and decoration collections per marked URI. There is no visible editor-close/model-dispose cleanup. Repeatedly marking and closing many distinct documents can retain disposed editor objects for the life of the application. Logical marks may intentionally survive a document close, but the old editor control and collection do not need to.",
+      "user_impact": "Long-running sessions that open, mark, and close many documents may accumulate editor/decoration objects and increase memory usage.",
+      "fix_plan": [
+        "Identify the supported EditorManager/editor-widget close lifecycle event and associate each stored decoration collection with its owning model/control.",
+        "On model/editor disposal, dispose and remove the editor decoration collection while optionally retaining the lightweight logical mark ranges by URI if persistence across reopen is intended.",
+        "When applyTo replaces an entry for a URI, dispose the old collection before replacing it.",
+        "Add a bounded or explicit cleanup policy for logical marks if retaining every closed document is not a product requirement.",
+        "Avoid disposing a collection that still belongs to another live split editor showing the same model."
+      ],
+      "tests": [
+        "Unit/integration: mark a document, close it, and assert its old decorations collection is disposed.",
+        "Integration: reopen the same URI and assert retained marks are reapplied if that is the intended behavior.",
+        "Integration: show the same model in split editors and close one pane; assert the remaining pane's marks remain visible.",
+        "Stress test: open/mark/close many unique documents and verify collection/control references do not grow without bound."
+      ],
+      "acceptanceCriteria": [
+        "Closed editor controls are not retained solely by the Search Mark contribution.",
+        "Marks behave consistently across close/reopen and split-editor cases.",
+        "Cleanup is idempotent and does not clear marks from a still-live editor."
+      ],
+      "verification": "runtime_verification_required"
+    },
+    {
+      "id": "BUG-BACKUP-002",
+      "title": "An IndexedDB open request rejected as blocked can later succeed and leak its connection",
+      "priority": "P2",
+      "confidence": "medium",
+      "status": "edge-case resource leak; verify with two-window test",
+      "evidence": [
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-backup-contribution.ts",
+          "symbol": "NotepadiaBackupContribution.openConnection",
+          "detail": "request.onblocked rejects the promise, while request.onsuccess unconditionally resolves with request.result and does not close a connection if the promise has already settled."
+        }
+      ],
+      "reasoning": "An IndexedDB open blocked by another window's older database connection may later fire success after that window closes. The promise has already rejected on onblocked, so the later resolve is ignored, leaving the newly opened IDBDatabase unreachable and open. That leaked connection can block a future database version upgrade.",
+      "user_impact": "A rare multi-window upgrade/recovery scenario can leave an IndexedDB connection open and cause later schema upgrades to remain blocked.",
+      "fix_plan": [
+        "Track whether the open promise has settled.",
+        "If onsuccess fires after a prior onblocked rejection, immediately close request.result instead of resolving it.",
+        "Keep the existing fast-fail behavior for a blocked database so editor operations remain available.",
+        "Consider handling versionchange on successfully opened connections by closing them, if compatible with the per-operation connection design."
+      ],
+      "tests": [
+        "IndexedDB integration: hold an older-version connection in a second window, trigger an upgrade/open that receives blocked, then close the older connection.",
+        "Assert the delayed success connection is closed and a subsequent version upgrade can complete.",
+        "Assert ordinary successful opens and ordinary open errors retain existing behavior."
+      ],
+      "acceptanceCriteria": [
+        "A request that succeeds after its promise has already rejected does not leak its connection.",
+        "The app still fails fast when a database upgrade is blocked.",
+        "Subsequent schema upgrades are not blocked by an unreachable connection."
+      ],
+      "verification": "two_window_indexeddb_test_required"
+    }
+  ],
+  "audit_followups": [
+    "Review remaining Notepadia contributions for widget lifecycle/disposal, event listener phase/order, async command error handling, and cross-platform file APIs.",
+    "Run the existing unit and E2E suites after the plans are reviewed; the present audit did not execute them.",
+    "Check all findings against the current default branch before implementation because the audit branch is based on the previously reviewed main commit.",
+    "Keep the find-input caret issue in the prior bug-audit JSON; this file is additive and does not replace it."
+  ],
+  "explicit_non_findings": [
+    "No additional confirmed data-loss defect was established in the session serialization or pure backup-policy helpers during this pass.",
+    "The append-only Search Results history appears intentional and is not recorded as a defect solely because it can grow; a product decision would be needed before imposing a cap.",
+    "Run command process launching is explicitly gated by notepadia.run.allowProcessLaunch and was not classified as an unexpected execution vulnerability in this pass."
+  ]
+}

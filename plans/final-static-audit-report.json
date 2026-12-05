@@ -1,0 +1,132 @@
+{
+  "title": "Notepadia static bug audit - consolidated report",
+  "repository": "mrhunsaker/notepadia-theia",
+  "base_branch": "main",
+  "base_commit": "7cedea0a0e4935b3287de06bf40e316c77c5670b",
+  "planning_branch": "plan/find-input-caret-and-bug-audit",
+  "audit_status": "static review substantially complete; runtime verification outstanding; implementation not authorized",
+  "executive_summary": {
+    "tracked_items": 25,
+    "application_bug_candidates": 19,
+    "test_and_ci_gaps": 3,
+    "concurrency_or_lifecycle_risks": 3,
+    "runtime_confirmed_defects": 0,
+    "user_reported_symptoms": 1,
+    "application_source_modified": false,
+    "tests_modified": false,
+    "tests_executed": false,
+    "runtime_reproductions_completed": false
+  },
+  "severity_calibration": {
+    "p1": [
+      "BUG-FIND-001",
+      "BUG-FILE-001",
+      "BUG-LOCAL-003"
+    ],
+    "p2": [
+      "BUG-BACKUP-001",
+      "BUG-LOCAL-001",
+      "BUG-MARK-001",
+      "BUG-BACKUP-002",
+      "BUG-UNICODE-001",
+      "BUG-ELECTRON-PATH-001",
+      "BUG-LOCAL-HANDLE-001",
+      "BUG-LOCAL-002",
+      "BUG-SEARCH-001",
+      "BUG-WORKSPACE-001",
+      "BUG-SEARCH-002",
+      "BUG-SESSION-001",
+      "BUG-RUN-001",
+      "BUG-FILE-002",
+      "TEST-ELECTRON-001",
+      "TEST-PLATFORM-001",
+      "TEST-FIND-001",
+      "BUG-BACKUP-003",
+      "BUG-BACKUP-004",
+      "BUG-DOC-LIST-001",
+      "BUG-DROP-001",
+      "BUG-RUN-IPC-001"
+    ],
+    "notes": [
+      "BUG-DROP-001 was downgraded to provisional P2 pending direct browser/Electron event-phase reproduction.",
+      "BUG-RUN-IPC-001 was downgraded to provisional P2 because it is primarily a privileged-boundary hardening concern and exploitability depends on renderer/IPC trust assumptions.",
+      "BUG-FIND-001 is user-reported but its proposed duplicate-update/caret-reset mechanism remains a hypothesis.",
+      "BUG-FILE-001 and BUG-LOCAL-003 are high-confidence static data-integrity races; both still need deterministic runtime reproduction."
+    ]
+  },
+  "categories": {
+    "user_reported": [
+      "BUG-FIND-001"
+    ],
+    "static_code_path_or_behavior_contract": [
+      "BUG-BACKUP-001",
+      "BUG-UNICODE-001",
+      "BUG-ELECTRON-PATH-001",
+      "BUG-LOCAL-HANDLE-001",
+      "BUG-LOCAL-002",
+      "BUG-WORKSPACE-001",
+      "BUG-SEARCH-002",
+      "BUG-SESSION-001",
+      "BUG-RUN-001",
+      "BUG-FILE-001",
+      "BUG-LOCAL-003"
+    ],
+    "conditional_browser_platform_or_concurrency": [
+      "BUG-DROP-001",
+      "BUG-LOCAL-001",
+      "BUG-MARK-001",
+      "BUG-BACKUP-002",
+      "BUG-RUN-IPC-001",
+      "BUG-BACKUP-003",
+      "BUG-BACKUP-004",
+      "BUG-DOC-LIST-001",
+      "BUG-SEARCH-001",
+      "BUG-FILE-002"
+    ],
+    "test_and_ci_gaps": [
+      "TEST-ELECTRON-001",
+      "TEST-PLATFORM-001",
+      "TEST-FIND-001"
+    ]
+  },
+  "deduplication": {
+    "duplicate_root_causes_found": false,
+    "distinctions": [
+      "BUG-BACKUP-001 (preference transition), BUG-BACKUP-003 (capture/clear race), and BUG-BACKUP-004 (widget subscription retention) are separate mechanisms.",
+      "BUG-RUN-IPC-001 (main-process authorization boundary) and BUG-RUN-001 (renderer promise rejection handling) are separate mechanisms.",
+      "BUG-LOCAL-HANDLE-001 (retained FileSystemHandle references) and BUG-LOCAL-003 (dirty-state correctness during async writes) are separate mechanisms.",
+      "BUG-FILE-001 (wrong editor model snapshot) and BUG-FILE-002 (external target overwrite race) are separate mechanisms."
+    ]
+  },
+  "historical_remediation_review": {
+    "prior_plan_items": 31,
+    "verified_corrected_or_covered": 30,
+    "partially_addressed": 1,
+    "residual_gap": "TEST-FIND-001: direct tests remain missing for backslash named references (\\\\k<name>), $& whole-match expansion, and explicit escaped-backslash replacement."
+  },
+  "remaining_validation_order": [
+    "Reproduce BUG-LOCAL-003 with a deferred File System Access writable and edits made after the save snapshot.",
+    "Reproduce BUG-FILE-001 with a deferred rename dialog and active-editor switch.",
+    "Validate BUG-DROP-001 using capture/target/bubble instrumentation in browser and Electron.",
+    "Test BUG-BACKUP-003 and BUG-BACKUP-004 with deferred IndexedDB operations and repeated widget open/close.",
+    "Validate BUG-LOCAL-002 using a filesystem-root workspace and upload-conflict Save As.",
+    "Test BUG-BACKUP-001 by toggling the backup preference after startup.",
+    "Test BUG-SEARCH-001, BUG-SEARCH-002, BUG-SESSION-001, and BUG-RUN-001 with deterministic timer/service rejection controls.",
+    "Use filesystem-provider test doubles to determine whether BUG-FILE-002 can be prevented with etag/version checks or no-clobber operations.",
+    "Run supported browser/Electron and Windows/macOS suites only after implementation approval."
+  ],
+  "planning_documents": [
+    "plans/consolidated-static-audit-inventory-v11.json",
+    "plans/candidate-verification-matrix-v2.json",
+    "plans/file-operation-external-mutation-audit.json",
+    "plans/remaining-browser-and-workspace-mutation-audit.json",
+    "plans/command-contribution-and-drag-drop-follow-up-audit.json"
+  ],
+  "explicit_constraints": {
+    "no_application_or_test_code_changes": true,
+    "no_tests_run": true,
+    "no_runtime_reproductions": true,
+    "fixes_not_started": true,
+    "implementation_requires_explicit_user_approval": true
+  }
+}
