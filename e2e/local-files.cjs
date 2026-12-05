@@ -338,7 +338,7 @@ async function seedRememberedPickerDirectory(page, value) {
     });
     assert('a target-handled file drop is marked as handled', targetHandledDrop);
     await sleep(300);
-    const dropMessages = await page.$eval('.theia-notification-message',
+    const dropMessages = await page.$$eval('.theia-notification-message',
         els => els.map(el => (el.textContent || '').trim()));
     assert('the window fallback does not intercept a target-handled drop',
         !dropMessages.some(message => message.includes('Dropped files cannot be opened directly')),
