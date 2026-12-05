@@ -1,0 +1,68 @@
+{
+  "title": "Remaining browser contribution and workspace mutation audit",
+  "repository": "mrhunsaker/notepadia-theia",
+  "base_branch": "main",
+  "base_commit": "7cedea0a0e4935b3287de06bf40e316c77c5670b",
+  "planning_branch": "plan/find-input-caret-and-bug-audit",
+  "reviewed_paths": [
+    "extensions/notepadia/src/browser/notepadia-tab-decorator.ts",
+    "extensions/notepadia/src/browser/notepadia-status-bar-contribution.ts",
+    "extensions/notepadia/src/browser/notepadia-eol-contribution.ts",
+    "extensions/notepadia/src/browser/notepadia-edit-extras-contribution.ts",
+    "extensions/notepadia/src/browser/notepadia-character-panel-contribution.ts",
+    "extensions/notepadia/src/browser/notepadia-clipboard-history-contribution.ts",
+    "extensions/notepadia/src/browser/notepadia-window-menu-contribution.ts",
+    "extensions/notepadia/src/browser/notepadia-contribution.ts",
+    "extensions/notepadia/src/browser/notepadia-encoding-contribution.ts",
+    "extensions/notepadia/src/browser/notepadia-view-contribution.ts",
+    "extensions/notepadia/src/browser/notepadia-file-operations-contribution.ts",
+    "extensions/notepadia/src/browser/notepadia-local-files-contribution.ts",
+    "extensions/notepadia/src/browser/notepadia-session-contribution.ts",
+    "extensions/notepadia/src/common/file-operations.ts",
+    "extensions/notepadia/src/common/local-files.ts",
+    "extensions/notepadia/test/file-operations.test.cjs",
+    "extensions/notepadia/test/local-files.test.cjs",
+    "e2e/file-menu.cjs"
+  ],
+  "findings_added": [
+    "BUG-FILE-002"
+  ],
+  "findings_reaffirmed": [
+    "BUG-FILE-001",
+    "BUG-LOCAL-003",
+    "BUG-LOCAL-HANDLE-001",
+    "BUG-LOCAL-002",
+    "BUG-SESSION-001",
+    "BUG-BACKUP-001",
+    "BUG-BACKUP-003",
+    "BUG-BACKUP-004",
+    "BUG-DOC-LIST-001",
+    "BUG-SEARCH-001",
+    "BUG-SEARCH-002"
+  ],
+  "reviewed_without_new_findings": [
+    "Tab decorator dirty/read-only listeners are keyed by widget and disposed on shell removal; MutationObserver and animation-frame sync are application-lifetime behavior.",
+    "Status bar disposes active-editor-specific subscriptions on current-editor changes; its frame-coalesced render reads the current editor at render time.",
+    "EOL conversion and editor text transformations operate synchronously on the current model; no asynchronous stale-model write was found in reviewed handlers.",
+    "Edit Extras keeps app-lifetime clipboard capture separate from per-editor subscriptions; tab changes dispose the per-editor listener collection.",
+    "Character Panel and Clipboard History commands delegate to a shared panel toggle helper and do not introduce separate editor/resource ownership.",
+    "Window menu rebuild timer and menu command registrations are disposed on stop; Windows dialog saves and closes selected widgets sequentially.",
+    "New Document, Close, and Close All commands await save/close operations; Close All aborts on a rejected save rather than continuing to close.",
+    "Encoding conversion captures the target widget/editor before awaiting conversion; UTF-8 BOM manual write calls document.sync afterward.",
+    "View contribution uses focused-pane selection and bounded delayed editor wiring; no separate persistent lifecycle defect was established.",
+    "The reviewed local-file upload flow resolves the workspace root after file picking and consistently writes/opens the selected destination; root-path containment edge case remains BUG-LOCAL-002.",
+    "Session save/load root snapshot and active-file open behavior were reviewed; known duplicate active-file rejection remains BUG-SESSION-001."
+  ],
+  "severity_notes": [
+    "BUG-FILE-002 is P2 and conditional on an external process changing the target during an overwrite confirmation interval.",
+    "Existing P1 findings BUG-FILE-001 and BUG-LOCAL-003 remain high-priority static data-integrity races, but their triggering interleavings have not been reproduced.",
+    "BUG-DROP-001 and BUG-RUN-IPC-001 remain P1 provisional pending runtime/threat-model validation.",
+    "No candidate was upgraded to runtime-confirmed in this pass."
+  ],
+  "verification_status": {
+    "application_source_modified": false,
+    "tests_modified": false,
+    "tests_executed": false,
+    "runtime_reproductions_completed": false
+  }
+}
