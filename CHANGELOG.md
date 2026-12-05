@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Make the Run server test's working-directory assertion platform-neutral.** The main-process service resolves the supplied directory using the host OS path rules, so both the direct process-boundary test and the RPC authorization test now compare against `path.resolve()` instead of assuming POSIX separators. This keeps the Windows CI matrix meaningful.
+
 - **Restore the backup capture-generation field required by stale-capture protection.** The existing capture code uses per-document generation tokens to prevent older asynchronous snapshots from replacing newer ones; the missing class field caused the extension TypeScript build to fail. The declaration is restored so the test and build workflows can run.
 
 - **Run commands now require per-command approval in Electron main.** The renderer no longer controls process-launch authorization. A native confirmation shows the exact command and resolved working directory; approval is persisted for that pair in the desktop user's application data, can be revoked with Run > Clear Approved Run Commands..., and failed persistence denies execution. The old renderer preference is removed. Unit tests cover approval reuse, command/directory scoping, denial and fail-closed persistence.
