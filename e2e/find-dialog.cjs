@@ -435,28 +435,88 @@ async function editorText(page) {
     await waitFor(page, '.theia-Files', 10000, 'file navigator');
     await sleep(1200);
 
-    const folderNode = await page.evaluateHandle(name =>
-        Array.from(document.querySelectorAll('.theia-Files .theia-TreeNode'))
-            .find(el => (el.textContent || '').includes(name) && el.getBoundingClientRect().height > 0) || null,
-        subFolder);
+    // Match the rendered tree row by its own text. Theia's label markup varies
+    // across tree renderers, so do not depend on a particular segment class.
+    const findFolderNode = async () => page.evaluateHandle(name => {
+        const rows = Array.from(document.querySelectorAll('.theia-Files .theia-TreeNode'))
+            .filter(el => {
+                const r = el.getBoundingClientRect();
+                const text = (el.textContent || '').replace(/\\s+/g, ' ').trim();
+                return r.width > 0 && r.height > 0 && text.includes(name);
+            });
+        // Prefer the row with the least surrounding text (rather than an
+        // ancestor/container whose combined text also contains the folder).
+        rows.sort((a, b) => (a.textContent || '').trim().length - (b.textContent || '').trim().length);
+        return rows[0] || null;
+    }, subFolder);
+    let folderNode = await findFolderNode();
+    const treeDiagnostics = await page.evaluate(name => ({
+        treeRoots: Array.from(document.querySelectorAll('.theia-Files, .theia-FileNavigator'))
+            .map(el => ({ cls: el.className, text: (el.innerText || '').slice(0, 1200) })),
+        rows: Array.from(document.querySelectorAll('.theia-Files .theia-TreeNode'))
+            .map(el => ({
+                text: (el.textContent || '').replace(/\\s+/g, ' ').trim(),
+                cls: el.className,
+                aria: el.getAttribute('aria-label'),
+                expanded: el.getAttribute('aria-expanded'),
+                rect: (() => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()
+            })).slice(0, 40),
+        matchingText: name
+    }), subFolder);
+    if (!folderNode.asElement()) {
+        throw new Error('folder row not found; rendered tree diagnostics: ' + JSON.stringify(treeDiagnostics));
+    }
     const folderElement = folderNode.asElement();
     assert('the folder to search is visible in the workspace tree', !!folderElement);
     if (folderElement) {
         const box = await folderElement.boundingBox();
+        // Target the folder label rather than a fixed offset from the row's
+        // left edge: the leading icon/indentation varies with tree depth and
+        // can otherwise receive the click instead of the selectable node.
+        const labelBox = await page.evaluateHandle(node => {
+            const candidates = Array.from(node.querySelectorAll('.theia-TreeNodeSegment, .theia-TreeNodeContent'));
+            return candidates.find(el => (el.textContent || '').trim() === 'find-sub')
+                || node;
+        }, folderElement);
+        const labelElement = labelBox.asElement();
+        const labelRect = await labelElement.boundingBox();
         const point = {
-            x: box.x + Math.min(60, box.width / 2),
-            y: box.y + box.height / 2
+            x: labelRect.x + labelRect.width / 2,
+            y: labelRect.y + labelRect.height / 2
         };
-        // A DOM `.click()` does not update Theia's tree selection, so the
-        // context menu would belong to whichever file was selected before.
+        // A DOM `.click()` does not update Theia's tree selection. Select the
+        // actual label first, then open its context menu with a real right-click.
         await page.mouse.click(point.x, point.y);
-        await sleep(300);
-        // Lumino's context menu needs real mouse events (see chrome.cjs).
+        await sleep(500);
+        const selectedNode = await folderElement.evaluate(node =>
+            node.classList.contains('theia-mod-selected')
+            || !!node.querySelector('.theia-mod-selected')
+            || node.getAttribute('aria-selected') === 'true');
+        if (!selectedNode) {
+            throw new Error('folder row was not selected before opening its context menu');
+        }
         await page.mouse.click(point.x, point.y, { button: 'right' });
         await sleep(1200);
         if (!await clickByLabel(page, 'Find in Files...')) {
-            throw new Error('folder context menu did not offer Find in Files...');
+            const menuState = await page.evaluate(() => {
+                const menus = Array.from(document.querySelectorAll('.lm-Menu'))
+                    .filter(menu => {
+                        const r = menu.getBoundingClientRect();
+                        const s = getComputedStyle(menu);
+                        return r.width > 0 && r.height > 0 && s.display !== 'none'
+                            && s.visibility !== 'hidden';
+                    });
+                return menus.map(menu => Array.from(menu.querySelectorAll('.lm-Menu-item'))
+                    .map(item => ({
+                        label: (item.querySelector('.lm-Menu-itemLabel')?.textContent || '').trim(),
+                        disabled: item.classList.contains('lm-mod-disabled')
+                            || item.getAttribute('aria-disabled') === 'true'
+                    })));
+            });
+            throw new Error('folder context menu did not offer Find in Files...; visible menu items: '
+                + JSON.stringify(menuState));
         }
+        await labelBox.dispose();
         await sleep(800);
 
         const seeded = await page.evaluate(() => {
