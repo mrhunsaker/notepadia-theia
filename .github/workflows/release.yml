@@ -314,5 +314,12 @@ jobs:
       - name: Publish draft release
         run: |
           VERSION="${{ needs.prepare.outputs.version }}"
+          ASSETS="$(gh release view "v${VERSION}" --repo "${{ github.repository }}" --json assets --jq '.assets[].name')"
+          for manifest in latest.yml latest-linux.yml latest-mac.yml; do
+            if ! printf '%s\n' "$ASSETS" | grep -Fxq "$manifest"; then
+              echo "Release v${VERSION} is missing updater manifest: $manifest"
+              exit 1
+            fi
+          done
           gh release edit "v${VERSION}" --repo "${{ github.repository }}" --draft=false
           gh release view "v${VERSION}" --repo "${{ github.repository }}" --json name,tagName,isDraft,assets --jq '{name,tagName,isDraft,assets: [.assets[].name]}'
