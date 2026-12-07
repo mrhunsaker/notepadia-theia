@@ -1,0 +1,97 @@
+{
+  "title": "Workspace restoration and search-result navigation error audit",
+  "repository": "mrhunsaker/notepadia-theia",
+  "base_branch": "main",
+  "findings": [
+    {
+      "id": "BUG-WORKSPACE-001",
+      "title": "Transient filesystem stat errors permanently prune recent workspace roots",
+      "severity": "P2",
+      "confidence": "confirmed-by-code; impact conditional on transient or recoverable filesystem errors",
+      "category": "workspace-persistence-and-error-handling",
+      "evidence": [
+        {
+          "file": "extensions/notepadia/src/node/notepadia-workspace-server.ts",
+          "detail": "canRestoreWorkspaceRoot() returns false for every fs.promises.stat() rejection, without distinguishing ENOENT from EACCES, EIO, or transient I/O errors."
+        },
+        {
+          "file": "extensions/notepadia/src/node/notepadia-workspace-server.ts",
+          "detail": "getRoot() filters recentRoots using canRestoreWorkspaceRoot() and writes the filtered list back to user home whenever any entry is rejected."
+        },
+        {
+          "file": "extensions/notepadia/test/workspace-root.test.cjs",
+          "detail": "Tests cover nonexistent roots and path classification but do not test permission-denied or transient filesystem errors and persistence behavior."
+        }
+      ],
+      "impact": "A recent workspace that temporarily cannot be stat'ed (for example, a mounted volume not yet available, transient I/O failure, or temporary permission issue) is treated as permanently invalid. getRoot() then overwrites the persisted MRU list without that entry. When the filesystem becomes available again, the workspace is no longer restored automatically.",
+      "recommended_plan": [
+        "Distinguish definitive absence or invalid-root outcomes (such as ENOENT and ENOTDIR) from transient or access-related errors.",
+        "Do not destructively rewrite the persisted recent-root list solely because a stat operation failed for an ambiguous reason; preserve unresolved entries or surface a diagnostic.",
+        "Add tests that inject ENOENT, EACCES, and EIO and assert the persisted MRU behavior for each."
+      ],
+      "verification_required": [
+        "Confirm expected product behavior for inaccessible roots versus temporarily unavailable mounts.",
+        "Add a backend test around getRoot() with a mocked stat failure and verify that recoverable roots remain in persisted recentRoots."
+      ]
+    },
+    {
+      "id": "BUG-SEARCH-002",
+      "title": "Opening a stale search result can produce an unhandled rejected promise",
+      "severity": "P2",
+      "confidence": "confirmed-by-code; stale-result scenario is normal after file deletion or rename",
+      "category": "search-navigation-and-error-handling",
+      "evidence": [
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-search-results-widget.tsx",
+          "detail": "revealHit() awaits open(this.openerService, uri) without catching or translating opener failures."
+        },
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-search-results-widget.tsx",
+          "detail": "Single-click, double-click, keyboard Enter, and F4/Shift+F4 paths invoke revealHit() from UI handlers without awaiting it at the handler boundary or attaching a rejection handler."
+        },
+        {
+          "file": "extensions/notepadia/src/browser/notepadia-search-results-widget.tsx",
+          "detail": "Search result groups persist until explicitly cleared, so hits can outlive the file state that existed when the search ran."
+        }
+      ],
+      "impact": "If a file represented by an existing search hit is deleted, moved, becomes inaccessible, or otherwise cannot be opened before the user activates the hit, the opener rejection escapes the async UI handler. The user receives no contextual Search Results error and the runtime may report an unhandled promise rejection.",
+      "recommended_plan": [
+        "Catch opener failures inside revealHit() and report a concise, file-specific message through the application message service or an inline status area.",
+        "Keep the search group intact so the user can clear stale results or retry after the file becomes available.",
+        "Ensure all activation paths share the same error-handling boundary."
+      ],
+      "verification_required": [
+        "Create a search result, remove or rename its target file, then activate it by click, double-click, Enter, and F4.",
+        "Assert no unhandled rejection is emitted and the user receives a useful failure message."
+      ]
+    }
+  ],
+  "review_notes": [
+    {
+      "area": "Toolbar polling timer",
+      "status": "no additional confirmed defect",
+      "detail": "Toolbar refresh interval is registered in toDisposeOnDetach and cleared on detach; this is a deliberate lifecycle-safe polling pattern."
+    },
+    {
+      "area": "Filesystem watcher propagation",
+      "status": "no additional confirmed watcher defect found",
+      "detail": "No direct fs.watch/FileSystemWatcher implementation exists in the reviewed extension paths; workspace validation uses fs.promises.stat."
+    },
+    {
+      "area": "Search hit editor/model lifetime",
+      "status": "no retained model-reference defect found",
+      "detail": "Search groups retain URI and numeric hit metadata rather than Monaco model/control references. Opening a hit resolves the current widget and model at activation time."
+    },
+    {
+      "area": "Search result stale coordinates",
+      "status": "not recorded as a separate bug",
+      "detail": "The hit stores line/column coordinates from the original search; edits between search and activation can make these coordinates stale, but the intended product behavior is not sufficiently specified to classify this as a defect."
+    }
+  ],
+  "audit_status": {
+    "application_code_changed": false,
+    "tests_executed": false,
+    "runtime_reproductions": false,
+    "classification": "Static code-path findings; exact user-visible behavior requires targeted runtime tests."
+  }
+}

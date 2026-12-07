@@ -1,0 +1,325 @@
+name: Release Notepadia
+
+on:
+  push:
+    # Build and publish a GitHub Release for version tags, e.g. `v2026.9.19`.
+    # electron-builder uploads the installers and update manifests (latest.yml,
+    # latest-mac.yml, latest-linux.yml) to the release, which is what
+    # `electron-updater` in the installed app polls for automatic updates.
+    tags:
+      # Glob filter (not regex): `v` followed by a digit and anything else,
+      # e.g. v2026.9.19. Quantifier syntax is avoided to keep this unambiguous.
+      - "v[0-9]*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish (e.g. 2026.9.19); defaults to the pushed tag"
+        required: false
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  # Signing is now per-job (see the `release` job env block): Windows/Linux stay
+  # unsigned always; macOS signs+notarizes only when the Apple secrets exist.
+
+jobs:
+  prepare:
+    name: Prepare release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: yarn
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Use Yarn Classic
+        run: corepack prepare yarn@1.22.22 --activate
+
+      - name: Compute version
+        id: version
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            VERSION="${{ inputs.version }}"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            # Pushed a version tag (`vYYYY.M.D`); strip the `v`.
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            # workflow_dispatch with no version input (its ref is a branch, so
+            # GITHUB_REF_TYPE is "branch", not "tag"): use the current UTC date
+            # (YYYY.M.D).
+            VERSION="$(node scripts/set-build-version.mjs)"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Check browser/electron preference defaults match (A6)
+        run: node scripts/check-preference-defaults.mjs
+
+      # Create the draft release exactly once. The parallel packaging jobs
+      # below only ever upload into this release, so they cannot race each
+      # other on release creation (electron-builder does not retry a 422
+      # "already_exists" from the GitHub API when creating a release).
+      #
+      # When the Apple signing secrets are absent the macOS artifacts are
+      # unsigned, so prepend what Gatekeeper does and how to get past it. The
+      # note disappears by itself once CSC_LINK is configured.
+      - name: Create draft GitHub release
+        env:
+          MACOS_SIGNED: ${{ secrets.CSC_LINK != '' }}
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          if [ "${MACOS_SIGNED}" = "true" ]; then
+            MAC_NOTE=""
+          else
+            MAC_NOTE='> **macOS build is unsigned.** The project has no Apple Developer ID, so macOS opens it with a Gatekeeper warning ("cannot be opened because the developer cannot be verified" / "is damaged"). To run it: right-click the app in Finder and choose **Open**, or clear the quarantine flag once with `xattr -dr com.apple.quarantine /Applications/Notepadia.app`. Windows and Linux builds are unaffected.'
+          fi
+          if ! gh release view "v${VERSION}" --json id >/dev/null 2>&1; then
+            if [ -n "${MAC_NOTE}" ]; then
+              gh release create "v${VERSION}" \
+                --draft \
+                --title "Notepadia ${VERSION}" \
+                --notes "${MAC_NOTE}" \
+                --generate-notes \
+                --target "${GITHUB_SHA}"
+            else
+              gh release create "v${VERSION}" \
+                --draft \
+                --title "Notepadia ${VERSION}" \
+                --generate-notes \
+                --target "${GITHUB_SHA}"
+            fi
+          else
+            echo "Draft release v${VERSION} already exists, reusing it"
+          fi
+
+  release:
+    name: Build and publish (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    needs: prepare
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            os: windows-2022
+            targets: --win
+          - platform: linux
+            os: ubuntu-22.04
+            targets: --linux
+          - platform: macos
+            os: macos-15
+            targets: --mac
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: yarn
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Use Yarn Classic
+        run: corepack prepare yarn@1.22.22 --activate
+
+      - name: Install Linux packaging prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libfuse2 rpm pkg-config libx11-dev libxkbfile-dev libsecret-1-dev
+
+      - name: Verify environment
+        run: yarn verify
+
+      - name: Install
+        run: yarn install --frozen-lockfile
+
+      - name: Build extensions
+        run: yarn build:extensions
+
+      # Rebuild native modules for the Electron ABI. node-pty is deliberately
+      # excluded: it ships N-API prebuilds (`.node` prebuilds compatible with the
+      # Electron ABI) and its binding.gyp hard-codes SpectreMitigation, so a
+      # from-source rebuild would fail with MSB8040 on windows-2022 runners.
+      - name: Rebuild native modules for Electron
+        run: yarn --cwd applications/electron rebuild --modules=drivelist,keytar,native-keymap,find-git-repositories
+
+      # `theia rebuild:electron` builds its electron-rebuild command as
+      # `-w=<list> -o=<list>`. electron-rebuild's CLI parses options with Node's
+      # `util.parseArgs`, which does not strip the `=` after a short option, so
+      # the FIRST entry of the list is read as "=<name>" and silently skipped.
+      # `drivelist` is listed first and was therefore never rebuilt for the
+      # Electron ABI: `node_modules/drivelist/build/Release/drivelist.node` was
+      # absent when esbuild ran, the bundler fell back to a bare
+      # `require('drivelist/build/Release/drivelist.node')`, and the packaged app
+      # crashed on launch ("Cannot find module 'drivelist/build/Release/drivelist.node'").
+      # Rebuild it explicitly here using the long option names, which parseArgs
+      # handles correctly. Runs after the step above so the `.browser_modules`
+      # cache (and thus `build:prod`'s no-op rebuild) is already in place.
+      - name: Rebuild drivelist for Electron
+        working-directory: applications/electron
+        run: npx --no-install electron-rebuild -f --which-module=drivelist --only=drivelist
+
+      # `build:prod` re-runs `rebuild` internally; it is a no-op here because
+      # the step above already created the `.browser_modules` cache.
+      - name: Build Electron application
+        run: yarn --cwd applications/electron build:prod
+
+      # The repository stays versioned 0.0.0; inject the generated build version
+      # into the (disposable) checkout before packaging. `set-build-version.mjs`
+      # generates it from the UTC date when no explicit version is given.
+      - name: Set package version for release
+        working-directory: applications/electron
+        run: node ../../scripts/set-build-version.mjs package.json "${{ needs.prepare.outputs.version }}"
+
+      # Signing env is exported only when the Apple secrets actually exist.
+      # electron-builder treats an empty-string CSC_LINK as a path (it resolves
+      # against the project dir and dies with "<dir> not a file"), so these
+      # vars must be left *unset* on unsigned builds rather than set to "".
+      # CSC_IDENTITY_AUTO_DISCOVERY=false skips the keychain cert search on
+      # macOS so the build proceeds unsigned and never hangs on a lookup.
+      - name: Package and publish (${{ matrix.platform }})
+        working-directory: applications/electron
+        run: |
+          if [ "${{ matrix.platform }}" = "macos" ] && [ -n "${{ secrets.CSC_LINK }}" ]; then
+            export CSC_IDENTITY_AUTO_DISCOVERY=true
+            export CSC_LINK="${{ secrets.CSC_LINK }}"
+            export CSC_KEY_PASSWORD="${{ secrets.CSC_KEY_PASSWORD }}"
+            export APPLE_ID="${{ secrets.APPLE_ID }}"
+            export APPLE_APP_SPECIFIC_PASSWORD="${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}"
+            export APPLE_TEAM_ID="${{ secrets.APPLE_TEAM_ID }}"
+          elif [ "${{ matrix.platform }}" = "macos" ]; then
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+          fi
+          npx --no-install electron-builder ${{ matrix.targets }} --publish always
+
+      # The user has no local Mac, so every macOS build must be validated here.
+      # Verifies the Info.plist, that all configured file-association extensions
+      # were emitted as CFBundleDocumentTypes, and that the DMG is a valid disk
+      # image. Code-signing (codesign) and Gatekeeper (spctl) assertions run
+      # only when a signing secret is actually configured; unsigned builds skip
+      # them.
+      - name: Verify macOS artifacts
+        if: runner.os == 'macOS'
+        working-directory: applications/electron/dist
+        run: |
+          set -euo pipefail
+          APP="$(find . -maxdepth 2 -name '*.app' -type d | head -n1)"
+          [ -n "$APP" ] || { echo "no .app bundle found under dist/"; exit 1; }
+          PLIST="$APP/Contents/Info.plist"
+          plutil -lint "$PLIST"
+          PLIST_XML="$(mktemp)"
+          plutil -convert xml1 -o "$PLIST_XML" "$PLIST"
+          for ext in txt log ini csv json xml html css js py java c cpp h rs go sh ps1 md sql yaml yml; do
+            grep -q "<string>${ext}</string>" "$PLIST_XML" \
+              || { echo "missing file-association extension in Info.plist: ${ext}"; exit 1; }
+          done
+          [ -n "$(ls *.dmg 2>/dev/null)" ] || { echo "no DMG produced"; exit 1; }
+          hdiutil imageinfo "$(ls *.dmg | head -n1)" >/dev/null
+          echo "Verification: Info.plist valid, $([ "${{ secrets.CSC_LINK != '' }}" = "true" ] && echo signed || echo unsigned) build OK"
+          if [ "${{ secrets.CSC_LINK != '' }}" = "true" ]; then
+            codesign --verify --deep --strict "$APP"
+            spctl -a -vv --type execute "$APP"
+          fi
+
+      # SHA-256 checksums for every artifact, attached to both the workflow run
+      # and the draft GitHub release so users can verify what they download.
+      - name: Generate and publish checksums
+        working-directory: applications/electron/dist
+        run: |
+          set -euo pipefail
+          node - <<'EOF'
+          const fs = require('fs');
+          const path = require('path');
+          const crypto = require('crypto');
+          const dir = process.cwd();
+          for (const f of fs.readdirSync(dir)) {
+            if (!/\.(exe|yml|blockmap|dmg|zip|AppImage|deb|rpm)$/.test(f)) continue;
+            const hash = crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, f))).digest('hex');
+            fs.writeFileSync(path.join(dir, f + '.sha256'), hash + '  ' + f + '\n');
+          }
+          EOF
+          VERSION="${{ needs.prepare.outputs.version }}"
+          # Publish the actual installers and electron-updater manifests as well
+          # as their checksums. Do not rely solely on electron-builder's
+          # best-effort release upload: the updater requires latest*.yml and
+          # downloadable installer assets on the published GitHub Release.
+          RELEASE_ASSETS=()
+          for pattern in *.yml *.blockmap *.dmg *.zip *.AppImage *.deb *.rpm *.exe *.sha256; do
+            [ -f "$pattern" ] && RELEASE_ASSETS+=("$pattern")
+          done
+          if [ "${#RELEASE_ASSETS[@]}" -eq 0 ]; then
+            echo "No release assets found in dist/"
+            exit 1
+          fi
+          gh release upload "v${VERSION}" "${RELEASE_ASSETS[@]}" --repo "${{ github.repository }}" --clobber
+
+      # G5: launch the packaged binary and assert the window opened, the toolbar
+      # rendered, and that the native Ctrl/Cmd+N chord opens a new document. The
+      # xvfb display is only needed on the headless Linux runner; Windows and
+      # macOS runners have a desktop session. Failing here blocks `finalize`,
+      # so a broken build is never published.
+      - name: Smoke test packaged app
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a node scripts/electron-smoke.mjs
+          else
+            node scripts/electron-smoke.mjs
+          fi
+
+      - name: Upload artifacts as workflow attachments
+        uses: actions/upload-artifact@v4
+        with:
+          name: notepadia-${{ matrix.platform }}
+          path: |
+            applications/electron/dist/*.exe
+            applications/electron/dist/*.yml
+            applications/electron/dist/*.blockmap
+            applications/electron/dist/*.dmg
+            applications/electron/dist/*.zip
+            applications/electron/dist/*.AppImage
+            applications/electron/dist/*.deb
+            applications/electron/dist/*.rpm
+            applications/electron/dist/*.sha256
+          if-no-files-found: error
+
+  finalize:
+    name: Publish release
+    runs-on: ubuntu-latest
+    needs: [prepare, release]
+    steps:
+      # The matrix jobs above uploaded all installers and update manifests into
+      # the draft release. Publishing it makes it visible to electron-updater,
+      # which only resolves published releases. This job has no checkout, so
+      # `gh` must be told the repository explicitly (otherwise it fails with
+      # "not a git repository").
+      - name: Publish draft release
+        run: |
+          VERSION="${{ needs.prepare.outputs.version }}"
+          ASSETS="$(gh release view "v${VERSION}" --repo "${{ github.repository }}" --json assets --jq '.assets[].name')"
+          for manifest in latest.yml latest-linux.yml latest-mac.yml; do
+            if ! printf '%s\n' "$ASSETS" | grep -Fxq "$manifest"; then
+              echo "Release v${VERSION} is missing updater manifest: $manifest"
+              exit 1
+            fi
+          done
+          gh release edit "v${VERSION}" --repo "${{ github.repository }}" --draft=false
+          gh release view "v${VERSION}" --repo "${{ github.repository }}" --json name,tagName,isDraft,assets --jq '{name,tagName,isDraft,assets: [.assets[].name]}'
