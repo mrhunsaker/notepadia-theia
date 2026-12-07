@@ -48,26 +48,51 @@ export class NotepadiaUpdater implements NotepadiaUpdaterService, ElectronMainAp
         }
     }
 
-    checkForUpdates(): Promise<NotepadiaUpdateStatus> {
+    async checkForUpdates(): Promise<NotepadiaUpdateStatus> {
         if (!app.isPackaged) {
             this.setStatus(this.disabledStatus());
-            return Promise.resolve(this.status);
+            return this.status;
         }
+
+        let timeout: NodeJS.Timeout | undefined;
         try {
-            autoUpdater.checkForUpdates().catch(error =>
+            // The UI is driven by updater events, but a missing manifest or a
+            // stalled GitHub request must never leave the dialog in "checking".
+            const result = await Promise.race([
+                autoUpdater.checkForUpdates(),
+                new Promise<never>((_resolve, reject) => {
+                    timeout = setTimeout(
+                        () => reject(new Error('Timed out checking GitHub Releases for updates after 30 seconds.')),
+                        30_000
+                    );
+                })
+            ]);
+
+            // electron-updater normally emits one of these statuses itself.
+            // Treat a resolved request with no event as a provider/manifest
+            // failure rather than silently leaving the frontend waiting.
+            if (this.status.state === 'checking') {
+                const version = result?.updateInfo?.version;
                 this.setStatus({
                     state: 'error',
                     currentVersion: app.getVersion(),
-                    message: this.toMessage(error)
-                }));
+                    message: version
+                        ? `GitHub Releases returned ${version}, but the updater did not report an update result.`
+                        : 'GitHub Releases check completed without an update result.'
+                });
+            }
         } catch (error) {
             this.setStatus({
                 state: 'error',
                 currentVersion: app.getVersion(),
                 message: this.toMessage(error)
             });
+        } finally {
+            if (timeout) {
+                clearTimeout(timeout);
+            }
         }
-        return Promise.resolve(this.status);
+        return this.status;
     }
 
     downloadUpdate(): Promise<NotepadiaUpdateStatus> {
