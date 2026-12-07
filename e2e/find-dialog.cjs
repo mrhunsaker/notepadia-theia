@@ -437,7 +437,11 @@ async function editorText(page) {
 
     const folderNode = await page.evaluateHandle(name =>
         Array.from(document.querySelectorAll('.theia-Files .theia-TreeNode'))
-            .find(el => (el.textContent || '').includes(name) && el.getBoundingClientRect().height > 0) || null,
+            .find(el => {
+                const label = el.querySelector('.theia-TreeNodeSegmentGrow, .theia-TreeNodeSegment');
+                return label && (label.textContent || '').trim() === name
+                    && el.getBoundingClientRect().height > 0;
+            }) || null,
         subFolder);
     const folderElement = folderNode.asElement();
     assert('the folder to search is visible in the workspace tree', !!folderElement);
