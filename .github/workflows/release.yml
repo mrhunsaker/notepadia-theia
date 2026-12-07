@@ -258,7 +258,19 @@ jobs:
           }
           EOF
           VERSION="${{ needs.prepare.outputs.version }}"
-          gh release upload "v${VERSION}" *.sha256 --repo "${{ github.repository }}" --clobber
+          # Publish the actual installers and electron-updater manifests as well
+          # as their checksums. Do not rely solely on electron-builder's
+          # best-effort release upload: the updater requires latest*.yml and
+          # downloadable installer assets on the published GitHub Release.
+          RELEASE_ASSETS=()
+          for pattern in *.yml *.blockmap *.dmg *.zip *.AppImage *.deb *.rpm *.exe *.sha256; do
+            [ -f "$pattern" ] && RELEASE_ASSETS+=("$pattern")
+          done
+          if [ "${#RELEASE_ASSETS[@]}" -eq 0 ]; then
+            echo "No release assets found in dist/"
+            exit 1
+          fi
+          gh release upload "v${VERSION}" "${RELEASE_ASSETS[@]}" --repo "${{ github.repository }}" --clobber
 
       # G5: launch the packaged binary and assert the window opened, the toolbar
       # rendered, and that the native Ctrl/Cmd+N chord opens a new document. The
