@@ -435,44 +435,36 @@ async function editorText(page) {
     await waitFor(page, '.theia-Files', 10000, 'file navigator');
     await sleep(1200);
 
-    // The Navigator can restore with its workspace root collapsed. Expand
-    // visible collapsed tree nodes until the newly-created child folder is
-    // rendered; otherwise querying the tree only sees the root row.
-    const findFolderNode = async () => page.evaluateHandle(name =>
-        Array.from(document.querySelectorAll('.theia-Files .theia-TreeNode'))
-            .find(el => {
-                const label = el.querySelector('.theia-TreeNodeSegmentGrow, .theia-TreeNodeSegment');
-                return label && (label.textContent || '').trim() === name
-                    && el.getBoundingClientRect().height > 0;
-            }) || null, subFolder);
-    let folderNode = await findFolderNode();
-    for (let attempt = 0; attempt < 5 && !folderNode.asElement(); attempt++) {
-        await folderNode.dispose();
-        const toggle = await page.evaluateHandle(() => {
-            const rows = Array.from(document.querySelectorAll('.theia-Files .theia-TreeNode'));
-            const collapsed = rows.find(row => {
-                const r = row.getBoundingClientRect();
-                const expander = row.querySelector('.theia-TreeNodeToggle');
-                return expander && r.width > 0 && r.height > 0
-                    && (row.getAttribute('aria-expanded') === 'false'
-                        || row.classList.contains('theia-mod-collapsed'));
+    // Match the rendered tree row by its own text. Theia's label markup varies
+    // across tree renderers, so do not depend on a particular segment class.
+    const findFolderNode = async () => page.evaluateHandle(name => {
+        const rows = Array.from(document.querySelectorAll('.theia-Files .theia-TreeNode'))
+            .filter(el => {
+                const r = el.getBoundingClientRect();
+                const text = (el.textContent || '').replace(/\\s+/g, ' ').trim();
+                return r.width > 0 && r.height > 0 && text.includes(name);
             });
-            return collapsed ? collapsed.querySelector('.theia-TreeNodeToggle') : null;
-        });
-        const toggleElement = toggle.asElement();
-        if (!toggleElement) {
-            await toggle.dispose();
-            break;
-        }
-        const toggleBox = await toggleElement.boundingBox();
-        if (!toggleBox) {
-            await toggle.dispose();
-            break;
-        }
-        await page.mouse.click(toggleBox.x + toggleBox.width / 2, toggleBox.y + toggleBox.height / 2);
-        await toggle.dispose();
-        await sleep(700);
-        folderNode = await findFolderNode();
+        // Prefer the row with the least surrounding text (rather than an
+        // ancestor/container whose combined text also contains the folder).
+        rows.sort((a, b) => (a.textContent || '').trim().length - (b.textContent || '').trim().length);
+        return rows[0] || null;
+    }, subFolder);
+    let folderNode = await findFolderNode();
+    const treeDiagnostics = await page.evaluate(name => ({
+        treeRoots: Array.from(document.querySelectorAll('.theia-Files, .theia-FileNavigator'))
+            .map(el => ({ cls: el.className, text: (el.innerText || '').slice(0, 1200) })),
+        rows: Array.from(document.querySelectorAll('.theia-Files .theia-TreeNode'))
+            .map(el => ({
+                text: (el.textContent || '').replace(/\\s+/g, ' ').trim(),
+                cls: el.className,
+                aria: el.getAttribute('aria-label'),
+                expanded: el.getAttribute('aria-expanded'),
+                rect: (() => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()
+            })).slice(0, 40),
+        matchingText: name
+    }), subFolder);
+    if (!folderNode.asElement()) {
+        throw new Error('folder row not found; rendered tree diagnostics: ' + JSON.stringify(treeDiagnostics));
     }
     const folderElement = folderNode.asElement();
     assert('the folder to search is visible in the workspace tree', !!folderElement);
