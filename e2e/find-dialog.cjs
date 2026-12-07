@@ -435,14 +435,45 @@ async function editorText(page) {
     await waitFor(page, '.theia-Files', 10000, 'file navigator');
     await sleep(1200);
 
-    const folderNode = await page.evaluateHandle(name =>
+    // The Navigator can restore with its workspace root collapsed. Expand
+    // visible collapsed tree nodes until the newly-created child folder is
+    // rendered; otherwise querying the tree only sees the root row.
+    const findFolderNode = async () => page.evaluateHandle(name =>
         Array.from(document.querySelectorAll('.theia-Files .theia-TreeNode'))
             .find(el => {
                 const label = el.querySelector('.theia-TreeNodeSegmentGrow, .theia-TreeNodeSegment');
                 return label && (label.textContent || '').trim() === name
                     && el.getBoundingClientRect().height > 0;
-            }) || null,
-        subFolder);
+            }) || null, subFolder);
+    let folderNode = await findFolderNode();
+    for (let attempt = 0; attempt < 5 && !folderNode.asElement(); attempt++) {
+        await folderNode.dispose();
+        const toggle = await page.evaluateHandle(() => {
+            const rows = Array.from(document.querySelectorAll('.theia-Files .theia-TreeNode'));
+            const collapsed = rows.find(row => {
+                const r = row.getBoundingClientRect();
+                const expander = row.querySelector('.theia-TreeNodeToggle');
+                return expander && r.width > 0 && r.height > 0
+                    && (row.getAttribute('aria-expanded') === 'false'
+                        || row.classList.contains('theia-mod-collapsed'));
+            });
+            return collapsed ? collapsed.querySelector('.theia-TreeNodeToggle') : null;
+        });
+        const toggleElement = toggle.asElement();
+        if (!toggleElement) {
+            await toggle.dispose();
+            break;
+        }
+        const toggleBox = await toggleElement.boundingBox();
+        if (!toggleBox) {
+            await toggle.dispose();
+            break;
+        }
+        await page.mouse.click(toggleBox.x + toggleBox.width / 2, toggleBox.y + toggleBox.height / 2);
+        await toggle.dispose();
+        await sleep(700);
+        folderNode = await findFolderNode();
+    }
     const folderElement = folderNode.asElement();
     assert('the folder to search is visible in the workspace tree', !!folderElement);
     if (folderElement) {
