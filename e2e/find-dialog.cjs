@@ -486,14 +486,46 @@ async function editorText(page) {
         };
         // A DOM `.click()` does not update Theia's tree selection. Select the
         // actual label first, then open its context menu with a real right-click.
-        await page.mouse.click(point.x, point.y);
-        await sleep(500);
-        const selectedNode = await folderElement.evaluate(node =>
+        await folderElement.scrollIntoViewIfNeeded();
+        // Use the locator's element click so Playwright performs its normal
+        // visibility/stability checks before dispatching pointer events. The
+        // tree can finish expanding/re-rendering after the row is first found.
+        await labelElement.click({ force: true });
+        await page.waitForFunction(node =>
+            node.classList.contains('theia-mod-selected')
+            || !!node.querySelector('.theia-mod-selected')
+            || node.getAttribute('aria-selected') === 'true',
+            folderElement,
+            { timeout: 3000 }
+        ).catch(() => {});
+        let selectedNode = await folderElement.evaluate(node =>
             node.classList.contains('theia-mod-selected')
             || !!node.querySelector('.theia-mod-selected')
             || node.getAttribute('aria-selected') === 'true');
         if (!selectedNode) {
-            throw new Error('folder row was not selected before opening its context menu');
+            // Retry against the row itself; some Theia tree renderers attach
+            // selection handling to the row rather than its text segment.
+            await folderElement.click({ force: true });
+            await page.waitForFunction(node =>
+                node.classList.contains('theia-mod-selected')
+                || !!node.querySelector('.theia-mod-selected')
+                || node.getAttribute('aria-selected') === 'true',
+                folderElement,
+                { timeout: 2000 }
+            ).catch(() => {});
+            selectedNode = await folderElement.evaluate(node =>
+                node.classList.contains('theia-mod-selected')
+                || !!node.querySelector('.theia-mod-selected')
+                || node.getAttribute('aria-selected') === 'true');
+        }
+        if (!selectedNode) {
+            const selectionState = await folderElement.evaluate(node => ({
+                className: node.className,
+                ariaSelected: node.getAttribute('aria-selected'),
+                html: node.outerHTML.slice(0, 1200)
+            }));
+            throw new Error('folder row was not selected before opening its context menu: '
+                + JSON.stringify(selectionState));
         }
         await page.mouse.click(point.x, point.y, { button: 'right' });
         await sleep(1200);
